@@ -61,7 +61,12 @@ class Prefs(context: Context) {
         get() = prefs.getStringSet("allowed", emptySet()) ?: emptySet()
         set(value) = prefs.edit().putStringSet("allowed", HashSet(value)).apply()
 
-    val isConfigured: Boolean get() = serverUrl.startsWith("https://") && token.isNotBlank()
+    /** Plain http is only ever allowed in debug builds, so the emulator can reach a test server on this PC. */
+    val allowInsecure: Boolean get() = BuildConfig.DEBUG
+
+    fun isAcceptableUrl(url: String): Boolean = url.startsWith("https://") || (allowInsecure && url.startsWith("http://"))
+
+    val isConfigured: Boolean get() = isAcceptableUrl(serverUrl) && token.isNotBlank()
 
     var sentCount: Int
         get() = prefs.getInt("sent", 0)
@@ -74,6 +79,20 @@ class Prefs(context: Context) {
     var lastStatusAt: Long
         get() = prefs.getLong("last_status_at", 0)
         private set(value) = prefs.edit().putLong("last_status_at", value).apply()
+
+    /** The newer release the server offered at the last check, or null when the app is up to date. */
+    var availableUpdate: UpdateInfo?
+        get() = UpdateInfo.parse(prefs.getString("update_info", null))
+        set(value) = prefs.edit().putString("update_info", value?.toJson()).apply()
+
+    /** The highest version we already notified the user about, so a version is announced once. */
+    var notifiedVersion: Long
+        get() = prefs.getLong("notified_version", 0)
+        set(value) = prefs.edit().putLong("notified_version", value).apply()
+
+    var askedNotificationPermission: Boolean
+        get() = prefs.getBoolean("asked_notifications", false)
+        set(value) = prefs.edit().putBoolean("asked_notifications", value).apply()
 
     fun recordStatus(message: String) {
         lastStatus = message

@@ -22,8 +22,8 @@ Needs JDK 17 and the Android SDK (platform 35, build-tools 35.0.0). Put the SDK 
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is signed with the debug key in `~/.android/debug.keystore`. Keep that file: an update only
-installs over the old app when it is signed with the same key.
+The debug APK is signed with the debug key in `~/.android/debug.keystore`. For the app you actually use, build the
+signed release instead (see Updates below): `./gradlew assembleRelease` with `EXPENSE_NOTIFIER_SIGNING` set.
 
 Optional check against a real server (skipped unless the variables are set):
 
@@ -45,3 +45,37 @@ EXPENSE_LIVE_URL=http://127.0.0.1:8792 EXPENSE_LIVE_TOKEN=etn_... EXPENSE_LIVE_P
 6. Tap Battery settings and set the app to Unrestricted (Samsung otherwise stops it in the background).
 
 The phone must be connected to Tailscale to reach the server.
+
+## Updates
+
+The app updates itself from your tracker server, with no app store.
+
+- It asks the server for the newest release when you open the app and every few hours in the background.
+  When there is a newer one it shows a notification and an "Install update" button with the release notes.
+- Tap Install update. The first time, Android sends you to a settings page to allow this app to install
+  updates (Install unknown apps): allow it and tap Install update again. The app downloads the file, checks its
+  SHA-256 and size, and hands it to Android, which asks "Do you want to update this app?". Tap Update.
+- Settings, the token, the chosen apps and notification access all survive an update.
+- Safety: only a device with a valid token can download, the hash is checked, and Android itself refuses an
+  APK that is not signed with the same key as the installed app, so a tampered server cannot swap in another app.
+- This is polling, not push: a new release shows up within a few hours, or straight away when you open the app
+  and tap Check for updates.
+
+### Publishing a new version
+
+```
+.\scripts\publish.ps1 -VersionName 1.2 -Notes "What changed, in one line"
+```
+
+It raises `versionCode`, runs the unit tests, builds and verifies a signed release, uploads it to the server
+(`~/expense-data/app-releases`) and switches `latest.json`. Then commit the version bump.
+
+### The signing key
+
+Releases are signed with a key kept outside the repo: `C:\Users\you\android-dev\keys\expense-notifier.jks`
+with its passwords in `signing.properties` next to it. **Back both files up somewhere safe.** If the key is
+lost, no update can install over the existing app: you would have to uninstall and reinstall once. Never commit
+them. Build commands read the path from the `EXPENSE_NOTIFIER_SIGNING` environment variable.
+
+Debug builds (`assembleDebug`) are signed with the debug key and also allow plain `http://`, only so the emulator
+can reach a test server. They cannot be updated over a release build or the other way round.

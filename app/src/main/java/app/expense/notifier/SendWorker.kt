@@ -20,7 +20,7 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             return Result.success()
         }
         val sender = try {
-            Sender(prefs.serverUrl, prefs.token)
+            Sender(prefs.serverUrl, prefs.token, prefs.allowInsecure)
         } catch (e: IllegalArgumentException) {
             prefs.recordStatus(e.message ?: "Bad server address.")
             return Result.success()

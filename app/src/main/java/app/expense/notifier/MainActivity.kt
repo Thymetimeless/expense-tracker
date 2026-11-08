@@ -1,7 +1,10 @@
 package app.expense.notifier
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
@@ -12,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -22,6 +26,8 @@ class MainActivity : Activity() {
     private lateinit var tokenField: EditText
     private lateinit var statusView: TextView
     private lateinit var accessView: TextView
+    private lateinit var updateView: TextView
+    private lateinit var installButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,17 +78,101 @@ class MainActivity : Activity() {
         })
         column.addView(text("Set this app to Unrestricted battery use, or Samsung may stop it in the background.", 12f))
 
+        column.addView(text("Updates", 14f, bold = true), topMargin(20))
+        updateView = text("", 14f).also { column.addView(it) }
+        installButton = button("Install update") { installUpdate() }.also {
+            it.visibility = View.GONE
+            column.addView(it)
+        }
+        column.addView(button("Check for updates") { checkForUpdate(manual = true) })
+
         setContentView(ScrollView(this).apply { addView(column) })
+
+        UpdateWorker.schedule(this)
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.askedNotificationPermission) {
+            prefs.askedNotificationPermission = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        File(cacheDir, APK_NAME).delete()  // a leftover download from an earlier install attempt
         refresh()
+        checkForUpdate(manual = false)
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        if (!prefs.isConfigured) return
+        Thread {
+            val result = UpdateChecker.run(this, notify = false)
+            runOnUiThread {
+                refresh()
+                if (manual) {
+                    toast(
+                        when (result) {
+                            is UpdateCheck.Available -> "Version ${result.info.versionName} is available."
+                            UpdateCheck.UpToDate -> "You have the latest version."
+                            UpdateCheck.AuthFailed -> "The server refused the token."
+                            is UpdateCheck.Failed -> "Could not check: ${result.reason}"
+                            null -> "Set the address and token first."
+                        },
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun installUpdate() {
+        val info = prefs.availableUpdate ?: return
+        if (!Installer.canInstall(this)) {
+            toast("Allow this app to install updates, then tap Install update again.", long = true)
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+            )
+            return
+        }
+        installButton.isEnabled = false
+        Thread {
+            val file = File(cacheDir, APK_NAME)
+            val client = try {
+                UpdateClient(prefs.serverUrl, prefs.token, prefs.allowInsecure)
+            } catch (e: IllegalArgumentException) {
+                runOnUiThread { toast(e.message ?: "Bad address"); installButton.isEnabled = true }
+                return@Thread
+            }
+            var lastShown = -1
+            val result = client.download(info, file) { bytes ->
+                val percent = (bytes * 100 / info.sizeBytes).toInt()
+                if (percent != lastShown) {
+                    lastShown = percent
+                    runOnUiThread { updateView.text = "Downloading ${info.versionName}: $percent%" }
+                }
+            }
+            runOnUiThread {
+                when (result) {
+                    is DownloadResult.Ok -> {
+                        updateView.text = "Downloaded. Android will ask you to confirm the update."
+                        try {
+                            Installer.install(this, result.file)
+                        } catch (e: Exception) {
+                            toast("Could not start the install: ${e.message}", long = true)
+                            installButton.isEnabled = true
+                        }
+                    }
+                    is DownloadResult.Failed -> {
+                        toast("Download failed: ${result.reason}", long = true)
+                        installButton.isEnabled = true
+                        refresh()
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun save() {
         val url = urlField.text.toString().trim()
-        if (!url.startsWith("https://")) {
+        if (!prefs.isAcceptableUrl(url)) {
             toast("The address must start with https://")
             return
         }
@@ -107,7 +197,7 @@ class MainActivity : Activity() {
         toast("Testing...")
         Thread {
             val message = try {
-                when (val result = Sender(prefs.serverUrl, prefs.token).test()) {
+                when (val result = Sender(prefs.serverUrl, prefs.token, prefs.allowInsecure).test()) {
                     is SendResult.Sent -> "Connected. The token works."
                     is SendResult.AuthFailed -> "The server refused the token (${result.status})."
                     is SendResult.Retry -> "Could not reach the server: ${result.reason}. Is Tailscale on?"
@@ -132,6 +222,22 @@ class MainActivity : Activity() {
         statusView.text = "Forwarding ${prefs.allowedPackages.size} app(s)\n" +
             "Sent: ${prefs.sentCount}   Waiting: ${Queue(this).count()}\n" +
             "Last: $last"
+
+        val installed = "Version ${Installer.installedVersionName(this)} (${Installer.installedVersionCode(this)})"
+        val offered = prefs.availableUpdate?.takeIf { it.isNewerThan(Installer.installedVersionCode(this)) }
+        if (offered != null) {
+            val notes = if (offered.notes.isNotBlank()) "\n${offered.notes}" else ""
+            updateView.text = "$installed\nUpdate ${offered.versionName} is available.$notes"
+            installButton.visibility = View.VISIBLE
+            installButton.isEnabled = true
+        } else {
+            updateView.text = "$installed\nUp to date."
+            installButton.visibility = View.GONE
+        }
+    }
+
+    private companion object {
+        const val APK_NAME = "update.apk"
     }
 
     private fun toast(message: String, long: Boolean = false) =

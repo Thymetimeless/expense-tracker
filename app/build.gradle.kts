@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// The release signing key lives outside the repository. Point EXPENSE_NOTIFIER_SIGNING at a
+// properties file with storeFile, storePassword, keyAlias and keyPassword to build a signed release.
+val signingProps: Properties? = System.getenv("EXPENSE_NOTIFIER_SIGNING")
+    ?.let { file(it) }
+    ?.takeIf { it.exists() }
+    ?.let { source -> Properties().apply { source.inputStream().use { load(it) } } }
 
 android {
     namespace = "app.expense.notifier"
@@ -11,14 +20,30 @@ android {
         applicationId = "app.expense.notifier"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    signingConfigs {
+        if (signingProps != null) {
+            create("release") {
+                storeFile = file(signingProps.getProperty("storeFile"))
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

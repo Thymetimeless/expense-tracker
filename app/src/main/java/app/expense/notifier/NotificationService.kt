@@ -6,6 +6,11 @@ import android.service.notification.StatusBarNotification
 
 /** Sees every notification, keeps only those of the apps the user picked, and queues them for sending. */
 class NotificationService : NotificationListenerService() {
+    override fun onListenerConnected() {
+        // Keeps update checks running even if the app's screen is never opened.
+        UpdateWorker.schedule(this)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val prefs = Prefs(this)
         val pkg = sbn.packageName
