@@ -21,7 +21,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import (
-    categories, config, db, entries, extract, imports, ingest, notify, recurring, security, statement, stats,
+    categories, config, db, entries, extract, imports, ingest, notify, recurring, releases, security, statement,
+    stats,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
 
@@ -778,6 +779,42 @@ def create_app(
             user_id = int(user["id"])
         background.add_task(run_notification, user_id, clean)
         return JSONResponse({"status": "accepted"}, status_code=202)
+
+    release_dir = config.app_release_dir(path)
+
+    def device_user(request: Request):
+        """The user of a valid device token from the Authorization header, or None."""
+        header = request.headers.get("authorization", "")
+        token = header[7:].strip() if header.lower().startswith("bearer ") else None
+        with closing(db.connect(app.state.db_path)) as conn:
+            return notify.verify_token(conn, token)
+
+    def unauthorized():
+        return JSONResponse(
+            {"error": "Invalid or revoked token."}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    @app.get("/api/app/latest")
+    def api_app_latest(request: Request):
+        if device_user(request) is None:
+            return unauthorized()
+        release = releases.latest(release_dir)
+        if release is None:
+            return JSONResponse({"error": "No release is published."}, status_code=404)
+        return JSONResponse(release.as_json())
+
+    @app.get("/api/app/download")
+    def api_app_download(request: Request):
+        if device_user(request) is None:
+            return unauthorized()
+        release = releases.latest(release_dir)
+        if release is None:
+            return JSONResponse({"error": "No release is published."}, status_code=404)
+        return FileResponse(
+            release.path,
+            media_type="application/vnd.android.package-archive",
+            filename=release.path.name,
+        )
 
     def render_devices(request, conn, user, new_token=None, error=None, status=200):
         return render(

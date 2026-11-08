@@ -23,6 +23,21 @@ encrypted in the Android Keystore. Its README has the install steps. In short: i
 the device token, turn on notification access, tick your bank apps, and add the same package names on the
 Phone notifications page. The Tasker route below does the same job with more manual setup.
 
+## App updates
+
+The Android app updates itself from this server, so a new version never needs a cable or an app store.
+
+- Endpoints (device token required, like the notification endpoint): `GET /api/app/latest` returns the
+  newest release (`version_code`, `version_name`, `notes`, `size`, `sha256`) and `GET /api/app/download`
+  returns the APK. Both answer `404` until a release is published.
+- Releases live in the folder `app-releases` next to the database (override with `EXPENSE_APP_DIR`):
+  `latest.json` and the APK it names. The server measures the file's SHA-256 itself and never serves a
+  file name that is not a plain `.apk` in that folder.
+- Publish a release from the PC with `scripts/publish.ps1` in the Android project. It builds and verifies a
+  signed APK, uploads it over SSH, and switches `latest.json` last.
+- The phone checks when the app is opened and every few hours, and asks the user to confirm each install.
+  Android refuses an APK signed with a different key, so only a build from the real signing key can update it.
+
 ## Request format
 
 ```

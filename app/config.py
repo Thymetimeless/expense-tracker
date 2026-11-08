@@ -64,6 +64,12 @@ def mail_daily_limit() -> int:
     return int(os.environ.get("EXPENSE_MAIL_DAILY_LIMIT", "60"))
 
 
+def app_release_dir(db_file: Path | None = None) -> Path:
+    """Where the Android app releases are kept (see app/releases.py). Defaults to next to the database."""
+    configured = os.environ.get("EXPENSE_APP_DIR")
+    return Path(configured) if configured else (db_file or db_path()).parent / "app-releases"
+
+
 def notify_daily_limit() -> int:
     """Most phone notifications read by the model per user in 24 hours."""
     return int(os.environ.get("EXPENSE_NOTIFY_DAILY_LIMIT", "60"))
