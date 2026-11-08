@@ -9,8 +9,14 @@
   <li><a href="/devices"><strong>Phone notifications</strong><span class="meta">Devices and allowed apps</span></a></li>
   <li><a href="/categories"><strong>Categories</strong><span class="meta">Add, rename, move or hide</span></a></li>
 </ul>
+{% if 'ExpenseNotifier/' in request.headers.get('user-agent', '') %}
+<ul class="morelist">
+  <li><a href="app://settings"><strong>App settings</strong><span class="meta">Server, token, apps to forward, updates</span></a></li>
+</ul>
+{% else %}
 <form method="post" action="/logout" class="stack">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit" class="btn">Log out ({{ username }})</button>
 </form>
+{% endif %}
 {% endblock %}

@@ -23,6 +23,21 @@ encrypted in the Android Keystore. Its README has the install steps. In short: i
 the device token, turn on notification access, tick your bank apps, and add the same package names on the
 Phone notifications page. The Tasker route below does the same job with more manual setup.
 
+## Using the whole tracker inside the app
+
+Opening the app shows the tracker's web pages in its own window, signed in with the device token, so there
+is no browser and no password. Every page and form works (entries, review, stats, import, recurring, receipt
+photos, categories, devices). The app calls `GET /app/enter` with the token in the `Authorization` header;
+the server answers with a normal session cookie and sends the page to `/`. The token is never put in a URL.
+
+- The app signs in again each time it starts, and when the session ends (it lasts 30 days).
+- Inside the app the More page shows "App settings" (server address, token, apps to forward, updates) and
+  hides Log out. The app is recognised by `ExpenseNotifier/<version>` in the user agent.
+- Revoking a device stops new sign-ins at once. A session that device already started keeps working until it
+  expires, so revoke and also change the password if a phone is lost.
+- Links to other websites open in the phone's browser. File pickers (receipt photos, statements) are the
+  system's own.
+
 ## App updates
 
 The Android app updates itself from this server, so a new version never needs a cable or an app store.

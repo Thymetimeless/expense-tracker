@@ -25,6 +25,7 @@ from . import (
     stats,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
+from .routes import app_session
 
 BASE_DIR = Path(__file__).resolve().parent
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -1662,4 +1663,5 @@ def create_app(
         request.session["flash"] = "Item discarded."
         return RedirectResponse("/review", status_code=303)
 
+    app.include_router(app_session.router)
     return app
