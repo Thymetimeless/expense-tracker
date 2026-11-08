@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}More | Expenses{% endblock %}
+{% block content %}
+<h1>More</h1>
+<ul class="morelist">
+  <li><a href="/receipt"><strong>Receipt photo</strong><span class="meta">Read a receipt or payment slip</span></a></li>
+  <li><a href="/import"><strong>Import a statement</strong><span class="meta">CSV or Excel from your bank or card</span></a></li>
+  <li><a href="/recurring"><strong>Recurring entries</strong><span class="meta">Rent, subscriptions, salary</span></a></li>
+  <li><a href="/categories"><strong>Categories</strong><span class="meta">Add, rename, move or hide</span></a></li>
+</ul>
+<form method="post" action="/logout" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit" class="btn">Log out ({{ username }})</button>
+</form>
+{% endblock %}

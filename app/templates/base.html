@@ -1,17 +1,33 @@
+{% macro icon(name) -%}
+<svg class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {%- if name == 'home' %}<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>
+  {%- elif name == 'review' %}<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>
+  {%- elif name == 'add' %}<path d="M12 5v14M5 12h14"/>
+  {%- elif name == 'stats' %}<path d="M5 20V10M12 20V4M19 20v-7"/>
+  {%- else %}<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>{% endif -%}
+</svg>
+{%- endmacro -%}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1f6feb">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <title>{% block title %}Expenses{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/pwa.js" defer></script>
 </head>
-<body>
+<body{% if authed %} class="has-tabs"{% endif %}>
   {% if authed %}
+  {% set path = request.url.path %}
   <header class="bar">
     <a class="brand" href="/">Expenses</a>
-    <nav>
+    <nav aria-label="Main">
       <a href="/stats" class="btn">Stats</a>
       <a href="/import" class="btn">Import</a>
       <a href="/recurring" class="btn">Recurring</a>
@@ -30,5 +46,14 @@
     {% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
     {% block content %}{% endblock %}
   </main>
+  {% if authed %}
+  <nav class="tabs" aria-label="Main">
+    <a href="/" {% if path == '/' %}aria-current="page"{% endif %}>{{ icon('home') }}<span>Home</span></a>
+    <a href="/review" {% if path.startswith('/review') or path.startswith('/inbox') %}aria-current="page"{% endif %}>{{ icon('review') }}<span>Review</span></a>
+    <a href="/add" class="tab-add" aria-label="Add entry" {% if path == '/add' %}aria-current="page"{% endif %}><span class="fab">{{ icon('add') }}</span></a>
+    <a href="/stats" {% if path.startswith('/stats') %}aria-current="page"{% endif %}>{{ icon('stats') }}<span>Stats</span></a>
+    <a href="/more" {% if path.startswith('/more') or path.startswith('/import') or path.startswith('/recurring') or path.startswith('/categories') or path.startswith('/receipt') %}aria-current="page"{% endif %}>{{ icon('more') }}<span>More</span></a>
+  </nav>
+  {% endif %}
 </body>
 </html>

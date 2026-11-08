@@ -42,7 +42,7 @@ h1 { font-size: 1.35rem; margin: 8px 0 12px; }
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line);
 }
-.bar nav { display: flex; gap: 8px; align-items: center; }
+.bar nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .brand { font-weight: 700; color: var(--text); text-decoration: none; }
 
 .card {
@@ -156,6 +156,45 @@ section.card { margin-bottom: 12px; }
 .bar-track .num { font-size: 0.8rem; white-space: nowrap; }
 
 .paused { opacity: 0.6; }
+
+/* bottom tab bar (phones) and the More page */
+.tabs { display: none; }
+.ico { display: block; }
+.morelist { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.morelist a {
+  display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; min-height: 56px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  color: var(--text); text-decoration: none;
+}
+.morelist .meta { font-size: 0.85rem; color: var(--muted); }
+
+@media (max-width: 720px) {
+  .bar nav { display: none; }
+  body.has-tabs main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .tabs {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+    background: var(--card); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tabs a {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; min-height: 58px; font-size: 0.72rem; color: var(--muted); text-decoration: none;
+  }
+  .tabs a[aria-current="page"] { color: var(--accent); font-weight: 700; }
+  .tabs .tab-add .fab {
+    display: grid; place-items: center; width: 52px; height: 52px; margin-top: -16px;
+    border-radius: 50%; background: var(--accent); color: var(--accent-text);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  }
+  .row2 { grid-template-columns: 1fr; }
+  .summary { grid-template-columns: 1fr 1fr; }
+  .entries .side { min-width: 0; }
+}
+
+@media (display-mode: standalone) {
+  /* Installed app: no browser bar, so keep content clear of the notch. */
+  body { padding-top: env(safe-area-inset-top); }
+}
 
 /* statement import */
 .preview { overflow-x: auto; margin-bottom: 12px; padding: 8px; }

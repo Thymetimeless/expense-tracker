@@ -194,6 +194,47 @@ def create_app(
         conn.execute("SELECT 1").fetchone()
         return JSONResponse({"ok": True})
 
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return JSONResponse(
+            {
+                "name": "Expense Tracker",
+                "short_name": "Expenses",
+                "description": "Personal income and expense log",
+                "start_url": "/",
+                "scope": "/",
+                "display": "standalone",
+                "orientation": "portrait",
+                "background_color": "#f6f7f9",
+                "theme_color": "#1f6feb",
+                "icons": [
+                    {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                    {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                    {
+                        "src": "/static/icons/icon-maskable-512.png",
+                        "sizes": "512x512",
+                        "type": "image/png",
+                        "purpose": "maskable",
+                    },
+                ],
+                "shortcuts": [
+                    {"name": "Add entry", "url": "/add"},
+                    {"name": "Review", "url": "/review"},
+                    {"name": "Stats", "url": "/stats"},
+                ],
+            },
+            media_type="application/manifest+json",
+        )
+
+    @app.get("/sw.js")
+    def service_worker():
+        # Served from the root so it can control the whole app.
+        return FileResponse(
+            BASE_DIR / "static" / "sw.js",
+            media_type="text/javascript",
+            headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+        )
+
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request, conn: sqlite3.Connection = Depends(get_db)):
         configured = bool(db.list_users(conn))
@@ -376,6 +417,10 @@ def create_app(
                 "payees": stats.top_counterparties(conn, user["id"], start, end),
             },
         )
+
+    @app.get("/more", response_class=HTMLResponse)
+    def more_page(request: Request, user: sqlite3.Row = Depends(current_user)):
+        return render(request, "more.html")
 
     @app.get("/add", response_class=HTMLResponse)
     def add_form(
