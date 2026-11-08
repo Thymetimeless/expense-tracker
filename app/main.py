@@ -25,7 +25,6 @@ from . import (
     stats,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
-from .routes import app_session
 
 BASE_DIR = Path(__file__).resolve().parent
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -751,8 +750,6 @@ def create_app(
 
     @app.post("/api/notifications")
     async def api_notifications(request: Request, background: BackgroundTasks):
-        header = request.headers.get("authorization", "")
-        token = header[7:].strip() if header.lower().startswith("bearer ") else None
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > notify.MAX_BODY_BYTES:
             return JSONResponse({"error": "Body too large."}, status_code=413)
@@ -760,11 +757,13 @@ def create_app(
         if len(body) > notify.MAX_BODY_BYTES:
             return JSONResponse({"error": "Body too large."}, status_code=413)
         with closing(db.connect(app.state.db_path)) as conn:
-            user = notify.verify_token(conn, token)
+            user_id = request.session.get("uid")
+            user = db.get_user(conn, user_id) if user_id else None
             if user is None:
-                return JSONResponse(
-                    {"error": "Invalid or revoked token."}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
-                )
+                return unauthorized()
+            # A page on another site cannot post JSON with our cookie, which is the second guard after SameSite=Strict.
+            if not request.headers.get("content-type", "").lower().startswith("application/json"):
+                return JSONResponse({"error": "Send the body as application/json."}, status_code=415)
             try:
                 data = json.loads(body)
             except ValueError:
@@ -783,21 +782,29 @@ def create_app(
 
     release_dir = config.app_release_dir(path)
 
-    def device_user(request: Request):
-        """The user of a valid device token from the Authorization header, or None."""
-        header = request.headers.get("authorization", "")
-        token = header[7:].strip() if header.lower().startswith("bearer ") else None
+    def session_user(request: Request):
+        """The signed-in user of the web session cookie, or None. The Android app sends the same cookie."""
+        user_id = request.session.get("uid")
+        if not user_id:
+            return None
         with closing(db.connect(app.state.db_path)) as conn:
-            return notify.verify_token(conn, token)
+            return db.get_user(conn, user_id)
 
     def unauthorized():
-        return JSONResponse(
-            {"error": "Invalid or revoked token."}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
-        )
+        return JSONResponse({"error": "Not signed in."}, status_code=401)
+
+    @app.get("/api/notifications/apps")
+    def api_notification_apps(request: Request):
+        """The apps whose notifications the phone should forward. The phone forwards nothing else."""
+        user = session_user(request)
+        if user is None:
+            return unauthorized()
+        with closing(db.connect(app.state.db_path)) as conn:
+            return JSONResponse({"packages": [row["package"] for row in notify.list_apps(conn, user["id"])]})
 
     @app.get("/api/app/latest")
     def api_app_latest(request: Request):
-        if device_user(request) is None:
+        if session_user(request) is None:
             return unauthorized()
         release = releases.latest(release_dir)
         if release is None:
@@ -806,7 +813,7 @@ def create_app(
 
     @app.get("/api/app/download")
     def api_app_download(request: Request):
-        if device_user(request) is None:
+        if session_user(request) is None:
             return unauthorized()
         release = releases.latest(release_dir)
         if release is None:
@@ -817,18 +824,11 @@ def create_app(
             filename=release.path.name,
         )
 
-    def render_devices(request, conn, user, new_token=None, error=None, status=200):
+    def render_devices(request, conn, user, error=None, status=200):
         return render(
             request,
             "devices.html",
-            {
-                "tokens": notify.list_tokens(conn, user["id"]),
-                "apps": notify.list_apps(conn, user["id"]),
-                "new_token": new_token,
-                "error": error,
-                "endpoint": f"https://{request.headers.get('host', 'your-server')}/api/notifications",
-                "disabled": disabled_reason(user),
-            },
+            {"apps": notify.list_apps(conn, user["id"]), "error": error, "disabled": disabled_reason(user)},
             status=status,
         )
 
@@ -840,22 +840,6 @@ def create_app(
     ):
         return render_devices(request, conn, user)
 
-    @app.post("/devices/add", response_class=HTMLResponse)
-    def devices_add(
-        request: Request,
-        name: str = Form(""),
-        csrf: str = Form(""),
-        conn: sqlite3.Connection = Depends(get_db),
-        user: sqlite3.Row = Depends(current_user),
-    ):
-        security.verify_csrf(request.session, csrf)
-        try:
-            token = notify.create_token(conn, user["id"], name)
-        except ValueError as exc:
-            return render_devices(request, conn, user, error=str(exc), status=400)
-        # Shown in this response only: the token is never stored in clear text or in the session.
-        return render_devices(request, conn, user, new_token=token)
-
     def devices_action(request: Request, csrf: str, action, message: str):
         security.verify_csrf(request.session, csrf)
         try:
@@ -865,18 +849,6 @@ def create_app(
         except ValueError as exc:
             request.session["flash"] = str(exc)
         return RedirectResponse("/devices", status_code=303)
-
-    @app.post("/devices/{token_id}/revoke")
-    def devices_revoke(
-        request: Request,
-        token_id: int,
-        csrf: str = Form(""),
-        conn: sqlite3.Connection = Depends(get_db),
-        user: sqlite3.Row = Depends(current_user),
-    ):
-        return devices_action(
-            request, csrf, lambda: notify.revoke_token(conn, user["id"], token_id), "Device revoked."
-        )
 
     @app.post("/devices/apps/add")
     def devices_app_add(
@@ -1663,5 +1635,4 @@ def create_app(
         request.session["flash"] = "Item discarded."
         return RedirectResponse("/review", status_code=303)
 
-    app.include_router(app_session.router)
     return app

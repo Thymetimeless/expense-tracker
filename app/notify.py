@@ -1,16 +1,15 @@
-"""Phone notifications: device tokens, the allow-list of apps, payload checks and local redaction.
+"""Phone notifications: the allow-list of apps, payload checks and local redaction.
 
-A phone (Tasker, MacroDroid or a small app) posts each notification of an allow-listed app to
-`POST /api/notifications` with a per-device bearer token. Nothing is trusted: the payload is size
-limited, one-time codes never leave the server, and card numbers are removed before the text is read
-by the model. What comes out is an entry that waits in Review.
+The Android app posts each notification of an allow-listed app to `POST /api/notifications` with the
+signed-in user's session cookie. Nothing is trusted: the payload is size limited, one-time codes never
+leave the server, and card numbers are removed before the text is read by the model. What comes out is
+an entry that waits in Review.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
-import secrets
 import sqlite3
 from datetime import datetime, timezone
 
@@ -20,9 +19,7 @@ MAX_BODY_BYTES = 16 * 1024
 MAX_TITLE = 300
 MAX_TEXT = 3000
 MAX_MODEL_CHARS = 2000
-MAX_DEVICES = 10
 MAX_APPS = 50
-TOKEN_PREFIX = "etn_"
 PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
 _CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 
@@ -122,65 +119,6 @@ def parse_payload(data) -> tuple[dict | None, str | None]:
     if when > now:
         when = now  # clock drift on the phone
     return {"package": package.strip(), "title": title.strip(), "text": text.strip(), "key": key, "posted_at": when}, None
-
-
-# ---- device tokens ----------------------------------------------------------------------------
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def create_token(conn: sqlite3.Connection, user_id: int, name: str) -> str:
-    """Create a device token and return it. It is shown once and only its hash is stored."""
-    name = name.strip()
-    if not name:
-        raise ValueError("Give the device a name.")
-    if len(name) > 60:
-        raise ValueError("A device name must be at most 60 characters.")
-    active = conn.execute(
-        "SELECT COUNT(*) FROM device_tokens WHERE user_id = ? AND revoked = 0", (user_id,)
-    ).fetchone()[0]
-    if active >= MAX_DEVICES:
-        raise ValueError(f"At most {MAX_DEVICES} devices. Revoke one first.")
-    token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    conn.execute(
-        "INSERT INTO device_tokens (user_id, name, token_hash, created_at) VALUES (?, ?, ?, ?)",
-        (user_id, name, _hash(token), entries.now_iso()),
-    )
-    conn.commit()
-    return token
-
-
-def verify_token(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | None:
-    """The user a valid, unrevoked token belongs to, or None."""
-    if not token or not token.startswith(TOKEN_PREFIX) or len(token) > 200:
-        return None
-    row = conn.execute(
-        "SELECT t.id AS token_id, u.* FROM device_tokens t JOIN users u ON u.id = t.user_id "
-        "WHERE t.token_hash = ? AND t.revoked = 0",
-        (_hash(token),),
-    ).fetchone()
-    if row is not None:
-        conn.execute("UPDATE device_tokens SET last_used_at = ? WHERE id = ?", (entries.now_iso(), row["token_id"]))
-        conn.commit()
-    return row
-
-
-def list_tokens(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT id, name, created_at, last_used_at FROM device_tokens WHERE user_id = ? AND revoked = 0 "
-        "ORDER BY created_at",
-        (user_id,),
-    ).fetchall()
-
-
-def revoke_token(conn: sqlite3.Connection, user_id: int, token_id: int) -> bool:
-    cursor = conn.execute(
-        "UPDATE device_tokens SET revoked = 1 WHERE id = ? AND user_id = ? AND revoked = 0", (token_id, user_id)
-    )
-    conn.commit()
-    return cursor.rowcount > 0
 
 
 # ---- allow-list -------------------------------------------------------------------------------

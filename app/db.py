@@ -248,6 +248,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
         PRIMARY KEY (user_id, package)
     );
     """,
+    # Device tokens are gone: the Android app signs in with the user's name and password like the website.
+    "DROP TABLE device_tokens;",
 ]
 
 
