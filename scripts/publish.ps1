@@ -43,8 +43,12 @@ Write-Host "Version $oldCode -> $newCode ($VersionName)"
 # 2. Test and build.
 Push-Location $repo
 try {
-    & .\gradlew.bat testDebugUnitTest assembleRelease --no-daemon --console=plain
-    if ($LASTEXITCODE -ne 0) { throw 'Gradle failed; the version bump in app/build.gradle.kts is still in place.' }
+    # Gradle writes harmless warnings to stderr (for example about the Kotlin daemon); only its exit code matters.
+    $ErrorActionPreference = 'Continue'
+    & .\gradlew.bat testDebugUnitTest assembleRelease --no-daemon --console=plain 2>&1 | Out-Host
+    $gradleExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($gradleExit -ne 0) { throw 'Gradle failed; the version bump in app/build.gradle.kts is still in place.' }
 } finally { Pop-Location }
 
 $apk = Join-Path $repo 'app\build\outputs\apk\release\app-release.apk'

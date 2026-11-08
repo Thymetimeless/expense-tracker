@@ -8,40 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.net.ServerSocket
 import java.security.MessageDigest
 
 private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 
-/** A tiny HTTP server on a plain socket (the JDK's own server is not visible to Android unit tests). */
-private class MiniServer(private val handler: (path: String, authorization: String?) -> Pair<Int, ByteArray>) {
-    private val socket = ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
-    val port: Int get() = socket.localPort
-    private val thread = Thread {
-        while (!socket.isClosed) {
-            try {
-                socket.accept().use { client ->
-                    val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-                    val requestLine = input.readLine() ?: return@use
-                    var authorization: String? = null
-                    while (true) {
-                        val line = input.readLine()
-                        if (line.isNullOrEmpty()) break
-                        if (line.startsWith("Authorization:", ignoreCase = true)) authorization = line.substringAfter(":").trim()
-                    }
-                    val (status, body) = handler(requestLine.split(" ")[1], authorization)
-                    val head = "HTTP/1.1 $status X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-                    client.getOutputStream().apply { write(head.toByteArray(Charsets.ISO_8859_1)); write(body); flush() }
-                }
-            } catch (e: java.io.IOException) {
-                // the socket was closed or the client went away
-            }
-        }
-    }.apply { isDaemon = true; start() }
-
-    fun stop() = socket.close()
-}
 class UpdateInfoTest {
     private val goodSha = "a".repeat(64)
 
@@ -84,18 +55,18 @@ class UpdateClientTest {
     private var latestStatus = 200
     private var downloadBytes = apk
     private var downloadStatus = 200
-    private val seenAuth = ArrayList<String?>()
+    private var signedIn = true
+    private val renewed = ArrayList<String>()
 
     @Before
     fun start() {
         tmp = File.createTempFile("upd", "dir").apply { delete(); mkdirs() }
         latestBody = info().toJson()
-        server = MiniServer { path, authorization ->
-            seenAuth.add(authorization)
-            when (path) {
-                "/api/app/latest" -> latestStatus to latestBody.toByteArray()
-                "/api/app/download" -> downloadStatus to downloadBytes
-                else -> 404 to ByteArray(0)
+        server = MiniServer { seen ->
+            when (seen.path) {
+                "/api/app/latest" -> Reply(latestStatus, latestBody.toByteArray(), setCookie = "et_session=renewed; Max-Age=2592000")
+                "/api/app/download" -> Reply(downloadStatus, downloadBytes)
+                else -> Reply(404)
             }
         }
     }
@@ -107,14 +78,18 @@ class UpdateClientTest {
     }
 
     private fun info(code: Long = 2, bytes: ByteArray = apk) = UpdateInfo(code, "1.1", bytes.size.toLong(), sha(bytes), "notes")
-    private fun client(token: String = "etn_t") = UpdateClient("http://127.0.0.1:${server.port}", token, allowInsecure = true, timeoutMs = 3000)
+
+    private fun client(port: Int = server.port) = UpdateClient(
+        Session("http://127.0.0.1:$port", { if (signedIn) "et_session=abc" else null }, { renewed.addAll(it) }, allowInsecure = true, timeoutMs = 3000),
+    )
 
     @Test
-    fun reportsANewerVersionAndSendsTheBearerToken() {
+    fun reportsANewerVersionAndSendsTheSessionCookie() {
         val result = client().check(1)
         assertTrue(result is UpdateCheck.Available)
         assertEquals(2L, (result as UpdateCheck.Available).info.versionCode)
-        assertEquals("Bearer etn_t", seenAuth.single())
+        assertEquals("et_session=abc", server.requests.single().cookie)
+        assertEquals(listOf("et_session=renewed; Max-Age=2592000"), renewed)  // the renewed cookie is passed on
     }
 
     @Test
@@ -137,8 +112,16 @@ class UpdateClientTest {
     }
 
     @Test
+    fun nobodySignedInMeansNoRequestAtAll() {
+        signedIn = false
+        assertEquals(UpdateCheck.AuthFailed, client().check(1))
+        assertTrue(client().download(info(), File(tmp, "a.apk")) is DownloadResult.Failed)
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
     fun unreachableServerIsAFailureNotACrash() {
-        val dead = UpdateClient("http://127.0.0.1:1", "t", allowInsecure = true, timeoutMs = 500)
+        val dead = client(port = 1)
         assertTrue(dead.check(1) is UpdateCheck.Failed)
         assertTrue(dead.download(info(), File(tmp, "a.apk")) is DownloadResult.Failed)
     }
@@ -181,17 +164,4 @@ class UpdateClientTest {
         assertTrue(client().download(info(), target) is DownloadResult.Failed)
         assertEquals("old", target.readText())
     }
-
-    @Test
-    fun requiresHttpsOutsideTests() {
-        UpdateClient("https://example.com", "t")
-        var refused = false
-        try {
-            UpdateClient("http://example.com", "t")
-        } catch (e: IllegalArgumentException) {
-            refused = true
-        }
-        assertTrue(refused)
-    }
 }
-

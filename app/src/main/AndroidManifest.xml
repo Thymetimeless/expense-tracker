@@ -5,9 +5,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Install updates downloaded from your own tracker (Android asks you to allow this once). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- The app asks for everything it needs through notifications, and for background use through the battery prompt. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- See launcher apps for the picker without asking for every installed package. -->
+    <!-- See launcher apps for the "pick from this phone's apps" list without asking for every installed package. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -22,7 +24,7 @@
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light">
 
-        <!-- What opens from the launcher: the tracker's web pages inside the app. -->
+        <!-- The only screen: the tracker's web pages inside the app. -->
         <activity
             android:name=".WebActivity"
             android:exported="true"
@@ -36,10 +38,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Settings: server address, token, apps to forward, updates. Opened from the web "More" page. -->
-        <activity android:name=".MainActivity" android:exported="false" />
-
-        <activity android:name=".AppPickerActivity" android:exported="false" />
+        <!-- Target of the update notification. No screen of its own. -->
+        <activity
+            android:name=".UpdateActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <receiver android:name=".InstallReceiver" android:exported="false" />
 

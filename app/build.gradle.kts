@@ -20,8 +20,8 @@ android {
         applicationId = "app.expense.notifier"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     signingConfigs {
@@ -39,6 +39,11 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
+            buildConfigField("String", "SERVER_URL", "\"https://thyme.example.ts.net\"")
+        }
+        debug {
+            // The emulator reaches a test server on this PC at 10.0.2.2 (debug builds allow plain http).
+            buildConfigField("String", "SERVER_URL", "\"http://10.0.2.2:8792\"")
         }
     }
 

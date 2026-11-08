@@ -1,21 +1,38 @@
 # Expense Notifier (Android)
 
-The tracker as an Android app. Opening it shows the tracker's web pages in the app's own window, signed in
-with the device token (no browser, no password), so every page works: entries, review, stats, import,
-recurring, receipt photos, categories. It also forwards notifications from the apps you pick
+The tracker as an Android app. Opening it shows the tracker's own login page and then its web pages in the app's
+window, so every page works: entries, review, stats, import, recurring, receipt photos, categories. You sign in
+with your user name and password, like on the web. The app also forwards notifications from the apps you allow
 (`POST /api/notifications`, see the tracker's `docs/ANDROID.md`) and updates itself. No analytics, no other
-network calls, no backup of its settings.
+network calls.
 
-The screens are the website's, shown in a WebView, not rewritten as native screens. Settings (server address,
-token, apps to forward, updates) are the one native screen: open it from More, then App settings.
+The screens are the website's, shown in a WebView, not rewritten as native screens. There is no settings screen
+and no token: anything the app needs from you arrives as an Android notification that opens the right place.
 
 - Kotlin, no UI libraries, one dependency (WorkManager for retries). Min Android 8 (API 26).
-- Notifications are saved in a small local queue first, so nothing is lost while the phone is offline or
-  Tailscale is off. They are sent oldest first, with a growing delay between retries. Items older than
-  3 days are dropped, and the queue holds at most 500.
-- The device token is encrypted with a key in the Android Keystore. The server address must be `https://`.
-- Only apps ticked in the app are forwarded. Add the same apps on the tracker's Phone notifications page,
-  or the server ignores them.
+- **Sign-in:** the web session cookie is the only credential. The background work (sending notifications,
+  refreshing the allowed-apps list, checking for updates) reads that cookie from Android's cookie store and sends
+  it as a `Cookie` header. The password is never stored on the phone. The server renews the cookie on every
+  answer, and the app passes renewed cookies back to the store, so a phone that only sends notifications stays
+  signed in.
+- **Server address:** fixed at build time (`SERVER_URL` in `app/build.gradle.kts`): release uses
+  `https://thyme.example.ts.net`; debug uses `http://10.0.2.2:8792` (the emulator reaching a test server on the PC).
+- **Apps to forward:** the list lives on the tracker (More, Phone notifications, which has a "Pick from this phone's
+  apps" list inside the app). The app downloads it and forwards only those apps; nothing else leaves the phone.
+- **Queue:** notifications are saved locally first, so nothing is lost while the phone is offline, Tailscale is off
+  or you are signed out. Oldest first, growing delay between retries, items older than 3 days dropped, at most 500.
+
+## What the app asks for, as notifications
+
+| Notification | When | Tap opens |
+|---|---|---|
+| Sign in again | no session cookie, or the server refused it | the app (the login page) |
+| Turn on notification access | the listener is off | Android's notification access page (on Android 13 and newer allow restricted settings first if the switch is grey) |
+| Allow background use | the app is battery restricted | Android's "run in background" prompt |
+| App update available | the server has a newer release | installs it (see Updates) |
+| The update was not installed | download or install failed | tries again |
+
+Each one disappears when it is done. The app also asks once, with Android's own dialog, for permission to show notifications.
 
 ## Build
 
@@ -24,52 +41,37 @@ Needs JDK 17 and the Android SDK (platform 35, build-tools 35.0.0). Put the SDK 
 
 ```
 ./gradlew testDebugUnitTest      # JVM unit tests
-./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk (talks to http://10.0.2.2:8792)
+./gradlew assembleRelease        # signed release, needs EXPENSE_NOTIFIER_SIGNING (see below)
 ```
 
-The debug APK is signed with the debug key in `~/.android/debug.keystore`. For the app you actually use, build the
-signed release instead (see Updates below): `./gradlew assembleRelease` with `EXPENSE_NOTIFIER_SIGNING` set.
+## Install on the phone
 
-Optional check against a real server (skipped unless the variables are set):
+1. Copy the release APK to the phone (Taildrop, USB, any file transfer) and open it. Android asks to allow installs from
+   that app (Files, Chrome, ...): allow it for this one install.
+2. Open Expense Notifier. It shows the tracker's login page: sign in. Answer the notification permission dialog.
+3. Follow the notifications that appear (notification access, background use). In More, Phone notifications, allow your bank apps.
 
-```
-EXPENSE_LIVE_URL=http://127.0.0.1:8792 EXPENSE_LIVE_TOKEN=etn_... EXPENSE_LIVE_PACKAGE=com.example.bank \
-  ./gradlew testDebugUnitTest
-```
-
-## Install and set up on the phone
-
-1. Copy `app-debug.apk` to the phone (USB, Taildrop, or any file transfer) and open it. Android asks to
-   allow installs from that app (Files, Chrome, ...): allow it for this one install.
-2. Open Expense Notifier. In the tracker, open Phone notifications, add a device and copy the token.
-3. In the app paste the token (the address is already filled in), tap Save, then Test connection.
-4. Tap Open notification access settings and turn the app on. On Android 13 and newer, if the switch is
-   greyed out: Settings, Apps, Expense Notifier, three-dot menu, Allow restricted settings, then try again.
-5. Tap Choose apps to forward and tick your bank and payment apps. Add the same package names on the
-   tracker's Phone notifications page.
-6. Tap Battery settings and set the app to Unrestricted (Samsung otherwise stops it in the background).
-
-The phone must be connected to Tailscale to reach the server.
+The phone must be connected to Tailscale to reach the server. Releases 1.2 and older used a device token and cannot
+update to this version by themselves: install this APK over them once by hand.
 
 ## Updates
 
 The app updates itself from your tracker server, with no app store.
 
-- It asks the server for the newest release when you open the app and every few hours in the background.
-  When there is a newer one it shows a notification and an "Install update" button with the release notes.
-- Tap Install update. The first time, Android sends you to a settings page to allow this app to install
-  updates (Install unknown apps): allow it and tap Install update again. The app downloads the file, checks its
-  SHA-256 and size, and hands it to Android, which asks "Do you want to update this app?". Tap Update.
-- Settings, the token, the chosen apps and notification access all survive an update.
-- Safety: only a device with a valid token can download, the hash is checked, and Android itself refuses an
-  APK that is not signed with the same key as the installed app, so a tampered server cannot swap in another app.
-- This is polling, not push: a new release shows up within a few hours, or straight away when you open the app
-  and tap Check for updates.
+- It checks when you open the app and every six hours in the background, and shows an "App update available" notification.
+- Tapping it downloads the file, checks its SHA-256 and size, and hands it to Android, which asks "Do you want to update this
+  app?". The first time, Android sends you to a page to allow this app to install updates (Install unknown apps): allow it,
+  then tap the notification again.
+- Sign-in, the allowed-apps list and notification access all survive an update.
+- Safety: only a signed-in user can download, the hash is checked, and Android itself refuses an APK that is not signed with
+  the same key as the installed app, so a tampered server cannot swap in another app.
+- This is polling, not push: a new release shows up within a few hours, or when you open the app.
 
 ### Publishing a new version
 
 ```
-.\scripts\publish.ps1 -VersionName 1.2 -Notes "What changed, in one line"
+.\scripts\publish.ps1 -VersionName 1.4 -Notes "What changed, in one line"
 ```
 
 It raises `versionCode`, runs the unit tests, builds and verifies a signed release, uploads it to the server
@@ -82,5 +84,5 @@ with its passwords in `signing.properties` next to it. **Back both files up some
 lost, no update can install over the existing app: you would have to uninstall and reinstall once. Never commit
 them. Build commands read the path from the `EXPENSE_NOTIFIER_SIGNING` environment variable.
 
-Debug builds (`assembleDebug`) are signed with the debug key and also allow plain `http://`, only so the emulator
-can reach a test server. They cannot be updated over a release build or the other way round.
+Debug builds are signed with the debug key and also allow plain `http://`, only so the emulator can reach a test
+server. They cannot be updated over a release build or the other way round.

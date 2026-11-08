@@ -15,26 +15,19 @@ import java.util.concurrent.TimeUnit
 class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val prefs = Prefs(applicationContext)
-        if (!prefs.isConfigured) {
-            prefs.recordStatus("Not set up: add the server address and token.")
-            return Result.success()
-        }
-        val sender = try {
-            Sender(prefs.serverUrl, prefs.token, prefs.allowInsecure)
-        } catch (e: IllegalArgumentException) {
-            prefs.recordStatus(e.message ?: "Bad server address.")
-            return Result.success()
-        }
-        val outcome = Drainer(
-            store = Queue(applicationContext),
-            send = sender::post,
-            onSent = { prefs.sentCount = prefs.sentCount + 1 },
-            onStatus = prefs::recordStatus,
-        ).run()
+        val outcome = Drainer(store = Queue(applicationContext), send = Sender(Auth.session())::post).run()
         return when (outcome) {
-            Drainer.Outcome.DONE -> Result.success()
+            Drainer.Outcome.DONE -> {
+                prefs.authFailed = false
+                Result.success()
+            }
             Drainer.Outcome.RETRY -> Result.retry()
-            Drainer.Outcome.AUTH_FAILED -> Result.success()  // waits until the user fixes the token
+            Drainer.Outcome.AUTH_FAILED -> {
+                // Everything stays queued; signing in again (the notification opens the app) sends it.
+                prefs.authFailed = true
+                Setup.refresh(applicationContext)
+                Result.success()
+            }
         }
     }
 

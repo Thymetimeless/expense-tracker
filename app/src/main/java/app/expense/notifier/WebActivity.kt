@@ -1,5 +1,6 @@
 package app.expense.notifier
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -8,44 +9,41 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * The tracker's web pages shown inside the app, signed in with the device token, so there is no browser and no
- * password. Every page and form of the website works here; links to other sites open in the phone's browser.
+ * The tracker shown inside the app. You sign in on the tracker's own login page with your user name and password;
+ * the session cookie it sets is shared with the background work, so there is no token and no settings screen.
+ * Links to other sites open in the phone's browser; file pickers are the system's own.
  */
 class WebActivity : Activity() {
-    private lateinit var prefs: Prefs
     private lateinit var web: WebView
     private lateinit var errorPanel: LinearLayout
     private lateinit var errorText: TextView
     private var chooser: ValueCallback<Array<Uri>>? = null
-    private var lastSignIn = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = Prefs(this)
-        if (!prefs.isConfigured) {
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
-            return
-        }
+        CookieManager.getInstance().setAcceptCookie(true)
 
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
-            settings.userAgentString = settings.userAgentString + " ExpenseNotifier/" + Installer.installedVersionName(this@WebActivity)
+            addJavascriptInterface(AppBridge(), "ExpenseApp")
             webViewClient = TrackerClient()
             webChromeClient = FileChooser()
         }
@@ -54,11 +52,7 @@ class WebActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             addView(errorText)
-            addView(Button(context).apply { text = "Try again"; isAllCaps = false; setOnClickListener { signIn() } })
-            addView(Button(context).apply {
-                text = "App settings"; isAllCaps = false
-                setOnClickListener { startActivity(Intent(this@WebActivity, MainActivity::class.java)) }
-            })
+            addView(Button(context).apply { text = "Try again"; isAllCaps = false; setOnClickListener { load() } })
         }
         val root = FrameLayout(this).apply {
             addView(web, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -76,24 +70,28 @@ class WebActivity : Activity() {
             }
         }
         setContentView(root)
-        signIn()
+
+        // Notifications are how the app asks for anything, so ask for the permission to show them once.
+        val prefs = Prefs(this)
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.askedNotificationPermission) {
+            prefs.askedNotificationPermission = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        MaintenanceWorker.schedule(this)
+        load()
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        signIn()  // coming back from the settings screen: the address or token may have changed
-    }
-
-    /** Opens the tracker with the token in a header, never in the URL. The server answers with a session cookie. */
-    private fun signIn() {
-        lastSignIn = System.currentTimeMillis()
+    private fun load() {
         errorPanel.visibility = View.GONE
         web.visibility = View.VISIBLE
-        if (!prefs.isConfigured) {
-            showError("The app is not set up yet.")
-            return
-        }
-        web.loadUrl(Nav.enterUrl(prefs.serverUrl), mapOf("Authorization" to "Bearer ${prefs.token}"))
+        web.loadUrl(BuildConfig.SERVER_URL)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+        Setup.refresh(this)
+        if (Auth.cookie() != null) SendWorker.enqueue(this)  // anything queued while signed out goes now
     }
 
     private fun showError(message: String) {
@@ -104,37 +102,40 @@ class WebActivity : Activity() {
 
     private inner class TrackerClient : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val url = request.url.toString()
-            return when {
-                Nav.isAppSettings(url) -> {
-                    startActivity(Intent(this@WebActivity, MainActivity::class.java))
-                    true
-                }
-                !Nav.sameOrigin(url, prefs.serverUrl) -> {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                    } catch (e: ActivityNotFoundException) {
-                        // nothing on the phone opens this kind of link
-                    }
-                    true
-                }
-                // The session ended: sign in again, but not in a loop if the server keeps sending us here.
-                Nav.isLoginPage(url) && System.currentTimeMillis() - lastSignIn > 5_000 -> {
-                    signIn()
-                    true
-                }
-                else -> false
+            if (Nav.sameOrigin(request.url.toString(), BuildConfig.SERVER_URL)) return false
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, request.url))
+            } catch (e: ActivityNotFoundException) {
+                // nothing on the phone opens this kind of link
+            }
+            return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            CookieManager.getInstance().flush()  // so the background work sees a fresh sign-in
+            if (Nav.refreshesState(url, BuildConfig.SERVER_URL) && Auth.cookie() != null) {
+                Prefs(this@WebActivity).authFailed = false
+                MaintenanceWorker.enqueueNow(this@WebActivity)
+                SendWorker.enqueue(this@WebActivity)
             }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) showError("Could not reach the server (${error.description}). Is Tailscale on?")
         }
+    }
 
-        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (request.isForMainFrame && response.statusCode == 401) {
-                showError("The server refused this device's token. Create a new one on the Phone notifications page and paste it in App settings.")
-            }
+    /** Lets the tracker's Phone notifications page list this phone's apps. Only pages of the tracker are ever loaded here. */
+    private inner class AppBridge {
+        @JavascriptInterface
+        fun installedApps(): String {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val apps = packageManager.queryIntentActivities(launcher, 0)
+                .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+                .filter { it.second != packageName }
+                .distinctBy { it.second }
+                .sortedBy { it.first.lowercase() }
+            return JSONArray(apps.map { JSONObject().put("label", it.first).put("package", it.second) }).toString()
         }
     }
 
@@ -165,22 +166,17 @@ class WebActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::web.isInitialized && web.visibility == View.VISIBLE && web.canGoBack()) web.goBack()
+        if (web.visibility == View.VISIBLE && web.canGoBack()) web.goBack()
         else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::web.isInitialized) web.onResume()
-    }
-
     override fun onPause() {
-        if (::web.isInitialized) web.onPause()
+        web.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
-        if (::web.isInitialized) web.destroy()
+        web.destroy()
         super.onDestroy()
     }
 

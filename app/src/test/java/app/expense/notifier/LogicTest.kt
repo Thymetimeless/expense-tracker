@@ -1,6 +1,7 @@
 package app.expense.notifier
 
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,6 +44,17 @@ class PayloadTest {
 }
 
 class SenderTest {
+    private var cookie: String? = "et_session=abc"
+    private val renewed = ArrayList<String>()
+    private var reply = Reply(202, "{}".toByteArray(), setCookie = "et_session=renewed")
+    private val server = MiniServer { reply }
+
+    @After
+    fun stop() = server.stop()
+
+    private fun sender(port: Int = server.port) =
+        Sender(Session("http://127.0.0.1:$port", { cookie }, { renewed.addAll(it) }, allowInsecure = true, timeoutMs = 2000))
+
     @Test
     fun classifiesStatusCodes() {
         assertTrue(Sender.classify(202) is SendResult.Sent)
@@ -58,16 +70,51 @@ class SenderTest {
     }
 
     @Test
-    fun requiresHttps() {
-        Sender("https://example.com", "t")
+    fun postsJsonWithTheSessionCookie() {
+        assertEquals(SendResult.Sent(202), sender().post("""{"package":"a.b","text":"x"}"""))
+        val seen = server.requests.single()
+        assertEquals("POST", seen.method)
+        assertEquals("/api/notifications", seen.path)
+        assertEquals("et_session=abc", seen.cookie)
+        assertTrue(seen.contentType!!.startsWith("application/json"))
+        assertEquals("""{"package":"a.b","text":"x"}""", seen.body)
+        assertEquals(listOf("et_session=renewed"), renewed)  // sending alone keeps the session alive
+    }
+
+    @Test
+    fun nobodySignedInSendsNothingAndAsksForASignIn() {
+        cookie = null
+        assertEquals(SendResult.AuthFailed(401), sender().post("{}"))
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
+    fun aRefusedSessionIsAnAuthFailureAndDoesNotRenewTheCookie() {
+        reply = Reply(401, "{}".toByteArray(), setCookie = "et_session=should-not-be-kept")
+        assertEquals(SendResult.AuthFailed(401), sender().post("{}"))
+        assertTrue(renewed.isEmpty())
+    }
+
+    @Test
+    fun serverTroubleAndAnUnreachableServerAreRetried() {
+        reply = Reply(503)
+        assertTrue(sender().post("{}") is SendResult.Retry)
+        assertTrue(sender(port = 1).post("{}") is SendResult.Retry)
+    }
+}
+
+class SessionTest {
+    @Test
+    fun requiresHttpsOutsideDebugBuilds() {
+        Session("https://example.com", { null })
         var refused = false
         try {
-            Sender("http://example.com", "t")
+            Session("http://example.com", { null })
         } catch (e: IllegalArgumentException) {
             refused = true
         }
         assertTrue(refused)
-        Sender("http://127.0.0.1:1", "t", allowInsecure = true)
+        Session("http://127.0.0.1:1", { null }, allowInsecure = true)
     }
 }
 

@@ -1,5 +1,6 @@
 package app.expense.notifier
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -49,7 +50,6 @@ object Installer {
 /** Receives the installer's answer: asks the user to confirm when Android needs it, and records the outcome. */
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val prefs = Prefs(context)
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -62,11 +62,8 @@ class InstallReceiver : BroadcastReceiver() {
                     context.startActivity(confirm)
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> prefs.recordStatus("Updated to the new version.")
-            else -> {
-                val reason = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "code $status"
-                prefs.recordStatus("Update was not installed: $reason")
-            }
+            PackageInstaller.STATUS_SUCCESS -> context.getSystemService(NotificationManager::class.java).cancel(Setup.Need.UPDATE_FAILED.id)
+            else -> Setup.post(context, Setup.Need.UPDATE_FAILED)  // status $status: tapping the notification tries again
         }
     }
 }

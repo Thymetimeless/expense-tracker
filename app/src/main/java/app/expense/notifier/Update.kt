@@ -3,8 +3,6 @@ package app.expense.notifier
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 
 /** A release the server offers. The hash is measured by the server and checked again after download. */
@@ -68,35 +66,15 @@ sealed interface DownloadResult {
 }
 
 /** Asks the tracker whether a newer app exists and downloads it. Pure JVM, so it is unit tested. */
-class UpdateClient(
-    baseUrl: String,
-    private val token: String,
-    private val allowInsecure: Boolean = false,
-    private val timeoutMs: Int = 15_000,
-) {
-    private val base = baseUrl.trim().trimEnd('/')
-
-    init {
-        require(base.startsWith("https://") || (allowInsecure && base.startsWith("http://"))) {
-            "The server address must start with https://"
-        }
-    }
-
-    private fun open(path: String): HttpURLConnection {
-        val connection = URL(base + path).openConnection() as HttpURLConnection
-        connection.connectTimeout = timeoutMs
-        connection.readTimeout = timeoutMs
-        connection.instanceFollowRedirects = false
-        connection.setRequestProperty("Authorization", "Bearer $token")
-        return connection
-    }
+class UpdateClient(private val session: Session) {
 
     fun check(installedVersionCode: Long): UpdateCheck {
         return try {
-            val connection = open("/api/app/latest")
+            val connection = session.open("/api/app/latest") ?: return UpdateCheck.AuthFailed
             try {
                 when (val code = connection.responseCode) {
                     200 -> {
+                        session.remember(connection)
                         val info = UpdateInfo.parse(connection.inputStream.bufferedReader().use { it.readText() })
                             ?: return UpdateCheck.Failed("The server sent an unusable answer.")
                         if (info.isNewerThan(installedVersionCode)) UpdateCheck.Available(info) else UpdateCheck.UpToDate
@@ -117,7 +95,7 @@ class UpdateClient(
     fun download(info: UpdateInfo, destination: File, onProgress: (Long) -> Unit = {}): DownloadResult {
         val partial = File(destination.path + ".part")
         return try {
-            val connection = open("/api/app/download")
+            val connection = session.open("/api/app/download") ?: return DownloadResult.Failed("Not signed in.")
             try {
                 if (connection.responseCode != 200) {
                     return DownloadResult.Failed("The server answered ${connection.responseCode}.")

@@ -15,14 +15,10 @@ object Nav {
 
     private fun port(uri: URI): Int = if (uri.port != -1) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
 
-    /** The tracker's own sign-in page: the session ended, so the app signs in again with its token. */
-    fun isLoginPage(url: String): Boolean = try {
-        URI(url).path.trimEnd('/') == "/login"
+    /** Pages where the phone should refresh what it knows: the home page after signing in, and the apps page after editing it. */
+    fun refreshesState(url: String, base: String): Boolean = try {
+        sameOrigin(url, base) && URI(url).path.let { it.isNullOrEmpty() || it == "/" || it.startsWith("/devices") }
     } catch (e: Exception) {
         false
     }
-
-    fun isAppSettings(url: String): Boolean = url.startsWith("app://settings")
-
-    fun enterUrl(base: String): String = base.trim().trimEnd('/') + "/app/enter"
 }

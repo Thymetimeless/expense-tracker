@@ -1,6 +1,5 @@
 package app.expense.notifier
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,18 +22,13 @@ class NavTest {
     }
 
     @Test
-    fun recognisesTheLoginPageAndTheSettingsLink() {
-        assertTrue(Nav.isLoginPage("$base/login"))
-        assertTrue(Nav.isLoginPage("$base/login/"))
-        assertFalse(Nav.isLoginPage("$base/login-help"))
-        assertFalse(Nav.isLoginPage("$base/"))
-        assertTrue(Nav.isAppSettings("app://settings"))
-        assertFalse(Nav.isAppSettings("https://example.com/app://settings"))
-    }
-
-    @Test
-    fun buildsTheSignInAddress() {
-        assertEquals("$base/app/enter", Nav.enterUrl(base))
-        assertEquals("$base/app/enter", Nav.enterUrl("  $base/ "))
+    fun theHomeAndAppsPagesRefreshWhatThePhoneKnows() {
+        assertTrue(Nav.refreshesState("$base/", base))
+        assertTrue(Nav.refreshesState(base, base))
+        assertTrue(Nav.refreshesState("$base/devices", base))
+        assertTrue(Nav.refreshesState("$base/devices?x=1", base))
+        assertFalse(Nav.refreshesState("$base/stats", base))
+        assertFalse(Nav.refreshesState("$base/login", base))
+        assertFalse(Nav.refreshesState("https://evil.example.com/devices", base))
     }
 }
