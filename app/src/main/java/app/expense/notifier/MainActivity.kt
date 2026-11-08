@@ -41,6 +41,10 @@ class MainActivity : Activity() {
         column.addView(text("Sends notifications from the apps you pick to your expense tracker over Tailscale. " +
             "Each one waits for your check in the tracker's Review page.", 14f))
 
+        column.addView(button("Open the tracker") {
+            startActivity(Intent(this, WebActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        })
+
         accessView = text("", 14f).also { column.addView(it, topMargin(16)) }
         column.addView(button("Open notification access settings") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

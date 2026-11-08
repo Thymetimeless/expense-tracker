@@ -1,8 +1,13 @@
 # Expense Notifier (Android)
 
-A small Android app that forwards notifications from the apps you pick to the expense tracker server
-(`POST /api/notifications`, see the tracker's `docs/ANDROID.md`). It does nothing else: no analytics, no
-other network calls, no backup of its settings.
+The tracker as an Android app. Opening it shows the tracker's web pages in the app's own window, signed in
+with the device token (no browser, no password), so every page works: entries, review, stats, import,
+recurring, receipt photos, categories. It also forwards notifications from the apps you pick
+(`POST /api/notifications`, see the tracker's `docs/ANDROID.md`) and updates itself. No analytics, no other
+network calls, no backup of its settings.
+
+The screens are the website's, shown in a WebView, not rewritten as native screens. Settings (server address,
+token, apps to forward, updates) are the one native screen: open it from More, then App settings.
 
 - Kotlin, no UI libraries, one dependency (WorkManager for retries). Min Android 8 (API 26).
 - Notifications are saved in a small local queue first, so nothing is lost while the phone is offline or
