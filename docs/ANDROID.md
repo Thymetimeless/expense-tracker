@@ -15,6 +15,14 @@ waits in Review. One-time codes are dropped on the server and card numbers are r
 
 The phone must be connected to Tailscale to reach the server.
 
+## With the Android app (recommended)
+
+The companion app `expense-tracker-android` (Expense Notifier) does the phone side: you pick the apps in
+a list, it keeps a local queue so nothing is lost while the phone is offline, and it stores the token
+encrypted in the Android Keystore. Its README has the install steps. In short: install the APK, paste
+the device token, turn on notification access, tick your bank apps, and add the same package names on the
+Phone notifications page. The Tasker route below does the same job with more manual setup.
+
 ## Request format
 
 ```
