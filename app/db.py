@@ -203,6 +203,32 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     ALTER TABLE entries ADD COLUMN import_batch_id TEXT REFERENCES import_batches(id);
     CREATE INDEX idx_entries_import ON entries (import_batch_id);
     """,
+    """
+    CREATE TABLE recurring_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        direction TEXT NOT NULL CHECK (direction IN ('income', 'expense')),
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        counterparty TEXT,
+        category TEXT,
+        category_id INTEGER REFERENCES categories(id),
+        note TEXT,
+        frequency TEXT NOT NULL CHECK (frequency IN ('weekly', 'monthly', 'yearly')),
+        start_date TEXT NOT NULL,
+        end_date TEXT,
+        auto_confirm INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_recurring_user ON recurring_rules (user_id, active);
+    CREATE TABLE recurring_runs (
+        rule_id INTEGER NOT NULL REFERENCES recurring_rules(id),
+        occurs_on TEXT NOT NULL,
+        entry_id TEXT REFERENCES entries(id),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (rule_id, occurs_on)
+    );
+    """,
 ]
 
 

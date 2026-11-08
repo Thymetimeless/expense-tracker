@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Recurring entries{% endblock %}
+{% block content %}
+<h1>Recurring entries</h1>
+<p class="hint">A rule creates an entry on each due date, for things like rent, subscriptions or salary.
+  New entries wait in Review unless you tick "confirm automatically". Dates that fall on a day a month
+  does not have (the 31st) use the last day of that month.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+{% if rules %}
+<ul class="entries">
+  {% for r in rules %}
+  <li class="stacked{% if not r.active %} paused{% endif %}">
+    <div class="row">
+      <div class="main">
+        <span class="who">{{ r.counterparty or r.category or '(no payee)' }}</span>
+        <span class="meta">{{ r.frequency }} from {{ r.start_date }}{% if r.end_date %} to {{ r.end_date }}{% endif %}{% if r.category %} &middot; {{ r.category }}{% endif %}</span>
+        <span class="meta">{% if not r.active %}Paused{% elif r.next %}Next: {{ r.next }}{% else %}Finished{% endif %}{% if r.auto_confirm %} &middot; confirms itself{% endif %}</span>
+      </div>
+      <div class="side">
+        <span class="num {{ 'in' if r.direction == 'income' else 'out' }}">{{ '+' if r.direction == 'income' else '-' }}{{ r.amount_minor|money }}</span>
+      </div>
+    </div>
+    <div class="actions">
+      <form method="post" action="/recurring/{{ r.id }}/pause" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="active" value="{{ 0 if r.active else 1 }}">
+        <button type="submit" class="btn btn-ghost small">{{ 'Pause' if r.active else 'Resume' }}</button>
+      </form>
+      <form method="post" action="/recurring/{{ r.id }}/delete" class="inline"
+            onsubmit="return confirm('Delete this rule? Entries it already created are kept.');">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-ghost small">Delete</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+<form method="post" action="/recurring/run" class="inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit" class="btn">Create due entries now</button>
+</form>
+<p class="hint">This also runs by itself every night.</p>
+{% else %}
+<p class="empty">No rules yet.</p>
+{% endif %}
+
+<form method="post" action="/recurring/add" class="card stack">
+  <h2>Add a rule</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <fieldset class="choice">
+    <legend>Type</legend>
+    <label><input type="radio" name="direction" value="expense" {% if values.direction != 'income' %}checked{% endif %}> Expense</label>
+    <label><input type="radio" name="direction" value="income" {% if values.direction == 'income' %}checked{% endif %}> Income</label>
+  </fieldset>
+
+  <label>Amount (THB)
+    <input type="text" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="{{ values.amount }}" required>
+  </label>
+
+  <label>Payee / source (optional)
+    <input type="text" name="counterparty" maxlength="200" value="{{ values.counterparty }}">
+  </label>
+
+  {% include "_category_field.html" %}
+
+  <label>Repeats
+    <select name="frequency">
+      {% for f in ['weekly', 'monthly', 'yearly'] %}<option value="{{ f }}" {% if values.frequency == f %}selected{% endif %}>{{ f|capitalize }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>First date <input type="date" name="start_date" value="{{ values.start_date }}" required></label>
+  <label>Last date (optional) <input type="date" name="end_date" value="{{ values.end_date }}"></label>
+
+  <label>Note (optional)
+    <textarea name="note" rows="2" maxlength="1000">{{ values.note }}</textarea>
+  </label>
+
+  <label class="check"><input type="checkbox" name="auto_confirm" value="1" {% if values.auto_confirm %}checked{% endif %}> Confirm automatically (skip Review)</label>
+
+  <button type="submit" class="btn btn-primary">Save rule</button>
+</form>
+{% endblock %}

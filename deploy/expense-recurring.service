@@ -1,0 +1,9 @@
+[Unit]
+Description=Expense Tracker recurring entries (creates the entries that are due)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/expense-tracker
+EnvironmentFile=%h/expense-tracker/.env
+ExecStart=%h/expense-tracker/.venv/bin/python -m scripts.run_recurring
+TimeoutStartSec=120

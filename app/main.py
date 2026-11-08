@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import categories, config, db, entries, extract, imports, security, statement, stats
+from . import categories, config, db, entries, extract, imports, recurring, security, statement, stats
 from .money import format_minor, parse_amount_minor
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -670,6 +670,118 @@ def create_app(
             lambda: categories.move(conn, user["id"], category_id, parse_parent(parent_id)),
             "Category moved.",
         )
+
+    # ---- recurring entries ---------------------------------------------------------------
+
+    def render_recurring(request, conn, user, values, error=None, status=200):
+        return render(
+            request,
+            "recurring.html",
+            {
+                "rules": recurring.list_rules(conn, user["id"], config.today()),
+                "values": values,
+                "error": error,
+                "categories": category_choices(conn, user["id"], values.get("category")),
+            },
+            status=status,
+        )
+
+    def blank_recurring_values() -> dict:
+        return {
+            "direction": "expense", "amount": "", "counterparty": "", "category": "", "note": "",
+            "frequency": "monthly", "start_date": config.today().isoformat(), "end_date": "",
+            "auto_confirm": "",
+        }  # fmt: skip
+
+    @app.get("/recurring", response_class=HTMLResponse)
+    def recurring_page(
+        request: Request,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return render_recurring(request, conn, user, blank_recurring_values())
+
+    @app.post("/recurring/add", response_class=HTMLResponse)
+    def recurring_add(
+        request: Request,
+        direction: str = Form(""),
+        amount: str = Form(""),
+        counterparty: str = Form(""),
+        category: str = Form(""),
+        note: str = Form(""),
+        frequency: str = Form(""),
+        start_date: str = Form(""),
+        end_date: str = Form(""),
+        auto_confirm: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        values = {
+            "direction": direction, "amount": amount, "counterparty": counterparty.strip(),
+            "category": category.strip(), "note": note.strip(), "frequency": frequency,
+            "start_date": start_date, "end_date": end_date, "auto_confirm": auto_confirm,
+        }  # fmt: skip
+        clean, error = recurring.validate(values, config.today())
+        if error:
+            return render_recurring(request, conn, user, values, error, status=400)
+        recurring.create_rule(conn, user["id"], clean)
+        # A rule whose first date is today or earlier is due straight away.
+        created = recurring.generate_due(conn, config.today(), user["id"])
+        request.session["flash"] = "Rule saved." + (f" {created} entr{'y' if created == 1 else 'ies'} created, see Review." if created else "")
+        return RedirectResponse("/recurring", status_code=303)
+
+    def rule_action(request: Request, conn, user, rule_id: int, csrf: str, action, message: str):
+        security.verify_csrf(request.session, csrf)
+        if not action():
+            raise HTTPException(status_code=404, detail="Rule not found.")
+        request.session["flash"] = message
+        return RedirectResponse("/recurring", status_code=303)
+
+    @app.post("/recurring/run")
+    def recurring_run(
+        request: Request,
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        created = recurring.generate_due(conn, config.today(), user["id"])
+        request.session["flash"] = (
+            f"{created} entr{'y' if created == 1 else 'ies'} created, see Review." if created else "Nothing is due."
+        )
+        return RedirectResponse("/recurring", status_code=303)
+
+    @app.post("/recurring/{rule_id}/pause")
+    def recurring_pause(
+        request: Request,
+        rule_id: int,
+        active: str = Form("0"),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        on = active == "1"
+        return rule_action(
+            request, conn, user, rule_id, csrf,
+            lambda: recurring.set_active(conn, user["id"], rule_id, on),
+            "Rule resumed." if on else "Rule paused.",
+        )  # fmt: skip
+
+    @app.post("/recurring/{rule_id}/delete")
+    def recurring_delete(
+        request: Request,
+        rule_id: int,
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return rule_action(
+            request, conn, user, rule_id, csrf,
+            lambda: recurring.delete_rule(conn, user["id"], rule_id),
+            "Rule deleted. Entries it already created were kept.",
+        )  # fmt: skip
 
     # ---- statement import ----------------------------------------------------------------
 

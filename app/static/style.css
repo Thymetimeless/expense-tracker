@@ -155,6 +155,8 @@ section.card { margin-bottom: 12px; }
 .bar-fill { height: 12px; border-radius: 3px; min-width: 2px; flex: none; max-width: 60%; }
 .bar-track .num { font-size: 0.8rem; white-space: nowrap; }
 
+.paused { opacity: 0.6; }
+
 /* statement import */
 .preview { overflow-x: auto; margin-bottom: 12px; padding: 8px; }
 .preview table { border-collapse: collapse; font-size: 0.85rem; white-space: nowrap; }
