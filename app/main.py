@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import categories, config, db, entries, extract, security, stats
+from . import categories, config, db, entries, extract, imports, security, statement, stats
 from .money import format_minor, parse_amount_minor
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -670,6 +670,201 @@ def create_app(
             lambda: categories.move(conn, user["id"], category_id, parse_parent(parent_id)),
             "Category moved.",
         )
+
+    # ---- statement import ----------------------------------------------------------------
+
+    def render_import_upload(request, conn, user, error=None, status=200):
+        imports.purge_stale(conn, user["id"])
+        return render(
+            request,
+            "import_upload.html",
+            {"error": error, "batches": imports.recent_batches(conn, user["id"])},
+            status=status,
+        )
+
+    def get_batch(conn: sqlite3.Connection, user: sqlite3.Row, batch_id: str) -> sqlite3.Row:
+        batch = imports.get_batch(conn, user["id"], batch_id)
+        if batch is None:
+            raise HTTPException(status_code=404, detail="Import not found.")
+        return batch
+
+    def render_mapping(request, conn, user, batch, mapping, error=None, status=200):
+        table = imports.table_of(batch)
+        headers = table[0] if mapping.has_header and table else []
+        width = len(table[0]) if table else 0
+        columns = [
+            {"index": i, "label": f"Column {i + 1}" + (f": {headers[i][:40]}" if i < len(headers) and headers[i] else "")}
+            for i in range(width)
+        ]
+        return render(
+            request,
+            "import_map.html",
+            {
+                "batch": batch,
+                "m": mapping,
+                "columns": columns,
+                "preview": table[: 9 if mapping.has_header else 8],
+                "total_rows": len(table) - (1 if mapping.has_header else 0),
+                "presets": imports.list_presets(conn, user["id"]),
+                "error": error,
+            },
+            status=status,
+        )
+
+    @app.get("/import", response_class=HTMLResponse)
+    def import_form(
+        request: Request,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return render_import_upload(request, conn, user)
+
+    @app.post("/import", response_class=HTMLResponse)
+    def import_upload(
+        request: Request,
+        csrf: str = Form(""),
+        file: UploadFile = File(...),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        data = file.file.read(statement.MAX_BYTES + 1)
+        try:
+            table = statement.read_table(file.filename or "", data)
+        except statement.StatementError as exc:
+            return render_import_upload(request, conn, user, str(exc), status=400)
+        previous = imports.already_imported(conn, user["id"], table)
+        if previous:
+            return render_import_upload(
+                request,
+                conn,
+                user,
+                f"This exact file was already imported on {previous['created_at'][:10]}. "
+                "Undo that import first if you want to import it again.",
+                status=400,
+            )
+        batch_id = imports.create_batch(conn, user["id"], file.filename or "", table)
+        return RedirectResponse(f"/import/{batch_id}", status_code=303)
+
+    @app.get("/import/{batch_id}", response_class=HTMLResponse)
+    def import_map(
+        request: Request,
+        batch_id: str,
+        preset: int | None = None,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        batch = get_batch(conn, user, batch_id)
+        if batch["status"] != "mapping":
+            return RedirectResponse(f"/import/{batch_id}/result", status_code=303)
+        table = imports.table_of(batch)
+        mapping = statement.guess_mapping(table)
+        saved = imports.get_preset(conn, user["id"], preset) if preset else None
+        if saved:
+            try:
+                mapping = statement.Mapping.from_dict(saved, len(table[0]))
+            except ValueError:
+                pass  # a preset for a file with fewer columns: keep the guess
+        return render_mapping(request, conn, user, batch, mapping)
+
+    @app.post("/import/{batch_id}/run", response_class=HTMLResponse)
+    def import_run(
+        request: Request,
+        batch_id: str,
+        has_header: str = Form(""),
+        date_col: str = Form(""),
+        description_col: str = Form(""),
+        ref_col: str = Form(""),
+        amount_mode: str = Form("signed"),
+        amount_col: str = Form(""),
+        debit_col: str = Form(""),
+        credit_col: str = Form(""),
+        negative_is_expense: str = Form("1"),
+        date_order: str = Form("auto"),
+        preset_name: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        batch = get_batch(conn, user, batch_id)
+        if batch["status"] != "mapping":
+            return RedirectResponse(f"/import/{batch_id}/result", status_code=303)
+        table = imports.table_of(batch)
+        raw = {
+            "has_header": has_header, "date_col": date_col, "description_col": description_col,
+            "ref_col": ref_col, "amount_mode": amount_mode, "amount_col": amount_col,
+            "debit_col": debit_col, "credit_col": credit_col, "negative_is_expense": negative_is_expense,
+            "date_order": date_order,
+        }  # fmt: skip
+        try:
+            mapping = statement.Mapping.from_dict(raw, len(table[0]))
+            if preset_name.strip():
+                imports.save_preset(conn, user["id"], preset_name, mapping)
+        except ValueError as exc:
+            fallback = statement.guess_mapping(table)
+            fallback.has_header = has_header.lower() in ("1", "true", "on", "yes")
+            return render_mapping(request, conn, user, batch, fallback, str(exc), status=400)
+        parsed = statement.apply_mapping(table, mapping, config.today())
+        if not parsed.rows:
+            reason = "; ".join(f"line {n}: {why}" for n, why in parsed.skipped[:3]) or "no data rows"
+            return render_mapping(
+                request, conn, user, batch, mapping,
+                f"No rows could be read with these settings ({reason}). Check the columns and try again.",
+                status=400,
+            )  # fmt: skip
+        imports.run_import(conn, user["id"], batch, mapping, config.today(), parsed=parsed)
+        return RedirectResponse(f"/import/{batch_id}/result", status_code=303)
+
+    @app.get("/import/{batch_id}/result", response_class=HTMLResponse)
+    def import_result(
+        request: Request,
+        batch_id: str,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        batch = get_batch(conn, user, batch_id)
+        if batch["status"] == "mapping":
+            return RedirectResponse(f"/import/{batch_id}", status_code=303)
+        return render(
+            request,
+            "import_result.html",
+            {
+                "batch": batch,
+                "result": json.loads(batch["result_json"] or "{}"),
+                "counts": imports.waiting_counts(conn, user["id"], batch_id),
+            },
+        )
+
+    @app.post("/import/{batch_id}/confirm")
+    def import_confirm(
+        request: Request,
+        batch_id: str,
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        get_batch(conn, user, batch_id)
+        count = imports.confirm_clean(conn, user["id"], batch_id)
+        request.session["flash"] = f"Confirmed {count} entr{'y' if count == 1 else 'ies'}."
+        return RedirectResponse(f"/import/{batch_id}/result", status_code=303)
+
+    @app.post("/import/{batch_id}/undo")
+    def import_undo(
+        request: Request,
+        batch_id: str,
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        batch = get_batch(conn, user, batch_id)
+        if batch["status"] != "done":
+            raise HTTPException(status_code=404, detail="Import not found.")
+        count = imports.undo(conn, user["id"], batch_id)
+        request.session["flash"] = f"Import undone: {count} waiting entr{'y' if count == 1 else 'ies'} removed."
+        return RedirectResponse(f"/import/{batch_id}/result", status_code=303)
 
     # ---- receipt photos (Phase 2) --------------------------------------------------------
 

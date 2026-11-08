@@ -178,6 +178,31 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     ALTER TABLE entries ADD COLUMN source_item_id TEXT REFERENCES source_items(id);
     """,
     _migration_categories,
+    """
+    CREATE TABLE import_batches (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        filename TEXT,
+        content_hash TEXT,
+        status TEXT NOT NULL DEFAULT 'mapping' CHECK (status IN ('mapping', 'done', 'undone')),
+        rows_json TEXT,
+        mapping_json TEXT,
+        result_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_import_user_created ON import_batches (user_id, created_at);
+    CREATE TABLE import_presets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        name TEXT NOT NULL COLLATE NOCASE,
+        mapping_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (user_id, name)
+    );
+    ALTER TABLE entries ADD COLUMN import_batch_id TEXT REFERENCES import_batches(id);
+    CREATE INDEX idx_entries_import ON entries (import_batch_id);
+    """,
 ]
 
 

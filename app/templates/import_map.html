@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Choose columns{% endblock %}
+{% macro column_select(name, selected, required) %}
+  <select name="{{ name }}" {% if required %}required{% endif %}>
+    <option value="">{{ 'Choose a column' if required else 'None' }}</option>
+    {% for c in columns %}<option value="{{ c.index }}" {% if selected is not none and selected == c.index %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+  </select>
+{% endmacro %}
+{% block content %}
+<h1>Choose columns</h1>
+<p class="hint">{{ batch.filename }} &middot; {{ total_rows }} row{{ '' if total_rows == 1 else 's' }}</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<div class="preview card">
+  <table>
+    {% for row in preview %}
+    {% set is_head = loop.first and m.has_header %}
+    <tr>{% for cell in row %}{% if is_head %}<th>{{ cell }}</th>{% else %}<td>{{ cell }}</td>{% endif %}{% endfor %}</tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if presets %}
+<form method="get" class="card stack">
+  <label>Use a saved layout
+    <select name="preset" onchange="this.form.submit()">
+      <option value="">Choose a saved layout</option>
+      {% for p in presets %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <noscript><button type="submit" class="btn">Load</button></noscript>
+</form>
+{% endif %}
+
+<form method="post" action="/import/{{ batch.id }}/run" class="card stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <label class="check"><input type="checkbox" name="has_header" value="1" {% if m.has_header %}checked{% endif %}> The first row is a header</label>
+
+  <label>Date {{ column_select('date_col', m.date_col, true) }}</label>
+  <label>Date order
+    <select name="date_order">
+      {% for value, label in [('auto', 'Detect (day first, unless it starts with a 4-digit year)'), ('dmy', 'Day / month / year'), ('mdy', 'Month / day / year'), ('ymd', 'Year / month / day')] %}
+      <option value="{{ value }}" {% if m.date_order == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Payee or description {{ column_select('description_col', m.description_col, false) }}</label>
+  <label>Reference number {{ column_select('ref_col', m.ref_col, false) }}</label>
+
+  <fieldset class="choice">
+    <legend>Amounts</legend>
+    <label><input type="radio" name="amount_mode" value="signed" {% if m.amount_mode == 'signed' %}checked{% endif %}> One amount column</label>
+    <label><input type="radio" name="amount_mode" value="split" {% if m.amount_mode == 'split' %}checked{% endif %}> Separate debit and credit columns</label>
+  </fieldset>
+  <label>Amount column (one column layout) {{ column_select('amount_col', m.amount_col, false) }}</label>
+  <label>Money out is
+    <select name="negative_is_expense">
+      <option value="1" {% if m.negative_is_expense %}selected{% endif %}>Negative (most bank accounts)</option>
+      <option value="0" {% if not m.negative_is_expense %}selected{% endif %}>Positive (most credit cards)</option>
+    </select>
+  </label>
+  <label>Debit column, money out (two column layout) {{ column_select('debit_col', m.debit_col, false) }}</label>
+  <label>Credit column, money in (two column layout) {{ column_select('credit_col', m.credit_col, false) }}</label>
+
+  <label>Save this layout as (optional)
+    <input type="text" name="preset_name" maxlength="60" placeholder="for example: Savings account">
+  </label>
+
+  <button type="submit" class="btn btn-primary">Import rows</button>
+</form>
+{% endblock %}

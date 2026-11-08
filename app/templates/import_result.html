@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Import result{% endblock %}
+{% block content %}
+<h1>Import {{ 'undone' if batch.status == 'undone' else 'finished' }}</h1>
+<p class="hint">{{ batch.filename }}</p>
+
+<section class="summary" aria-label="Import result">
+  <div><span class="label">Added for review</span><span class="num">{{ result.created }}</span></div>
+  <div><span class="label">Flagged similar</span><span class="num">{{ result.flagged }}</span></div>
+  <div><span class="label">Exact duplicates skipped</span><span class="num">{{ result.duplicates }}</span></div>
+  <div><span class="label">Rows not read</span><span class="num">{{ result.skipped }}</span></div>
+</section>
+
+{% if result.skipped_examples %}
+<details class="card">
+  <summary>Rows that were not read</summary>
+  <ul>{% for s in result.skipped_examples %}<li>{{ s }}</li>{% endfor %}</ul>
+  {% if result.skipped > result.skipped_examples|length %}<p class="hint">and {{ result.skipped - result.skipped_examples|length }} more.</p>{% endif %}
+</details>
+{% endif %}
+
+{% if batch.status == 'done' %}
+<section class="card stack">
+  <p>{{ counts.waiting }} entr{{ 'y is' if counts.waiting == 1 else 'ies are' }} still waiting for your check ({{ counts.clean }} without a similar-entry flag).</p>
+  <div class="actions">
+    {% if counts.clean %}
+    <form method="post" action="/import/{{ batch.id }}/confirm" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="btn btn-primary">Confirm the {{ counts.clean }} without a flag</button>
+    </form>
+    {% endif %}
+    <a class="btn" href="/review">Open Review</a>
+    {% if counts.waiting %}
+    <form method="post" action="/import/{{ batch.id }}/undo" class="inline"
+          onsubmit="return confirm('Remove the {{ counts.waiting }} entries still waiting from this import?');">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="btn btn-ghost">Undo import</button>
+    </form>
+    {% endif %}
+  </div>
+  <p class="hint">Flagged rows look like entries you already have. Review shows a "same payment?" button for each one.</p>
+</section>
+{% else %}
+<p><a class="btn" href="/import">Import another file</a></p>
+{% endif %}
+{% endblock %}

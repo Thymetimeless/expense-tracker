@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Import statement{% endblock %}
+{% block content %}
+<h1>Import a statement</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<form method="post" action="/import" enctype="multipart/form-data" class="card stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Bank or card statement (.csv or .xlsx, up to 5 MB)
+    <input type="file" name="file" accept=".csv,.txt,.tsv,.xlsx" required>
+  </label>
+  <p class="hint">Next you choose which column is the date, the amount and so on. Nothing is saved until then.
+    Imported rows wait in Review, and rows that look like entries you already have are flagged.
+    The file itself is not kept.</p>
+  <button type="submit" class="btn btn-primary">Upload</button>
+</form>
+
+{% if batches %}
+<h2>Recent imports</h2>
+<ul class="entries">
+  {% for b in batches %}
+  <li>
+    <div class="main">
+      <span class="who">{{ b.filename or 'statement' }}</span>
+      <span class="meta">{{ b.created_at[:16]|replace('T', ' ') }} UTC &middot;
+        {% if b.status == 'mapping' %}not finished
+        {% elif b.status == 'undone' %}undone
+        {% elif b.result %}{{ b.result.created }} added, {{ b.result.duplicates }} duplicates{% else %}done{% endif %}</span>
+    </div>
+    <div class="side"><a class="btn small" href="/import/{{ b.id }}">{{ 'Continue' if b.status == 'mapping' else 'Open' }}</a></div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

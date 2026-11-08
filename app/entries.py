@@ -30,6 +30,7 @@ def add_entry(
     source_item_id: str | None = None,
     occurred_on_estimated: bool = False,
     dedupe_flag: str = "none",
+    import_batch_id: str | None = None,
 ) -> str:
     """Insert one entry and return its id. The caller commits."""
     entry_id = uuid.uuid4().hex
@@ -38,8 +39,9 @@ def add_entry(
     conn.execute(
         "INSERT INTO entries (id, user_id, direction, amount_minor, occurred_on, "
         "occurred_on_estimated, counterparty, category, category_id, note, status, txn_ref, "
-        "txn_ref_raw, dedupe_flag, receipt_upload_id, source_item_id, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "txn_ref_raw, dedupe_flag, receipt_upload_id, source_item_id, import_batch_id, "
+        "created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             entry_id,
             user_id,
@@ -57,6 +59,7 @@ def add_entry(
             dedupe_flag,
             receipt_upload_id,
             source_item_id,
+            import_batch_id,
             now,
             now,
         ),
