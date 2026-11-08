@@ -1,0 +1,72 @@
+"""Creating entries. Shared by the web forms and the mail poller."""
+
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from datetime import date, datetime, timezone
+
+from . import categories
+from .dedupe import normalize_txn_ref
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def add_entry(
+    conn: sqlite3.Connection,
+    user_id: int,
+    *,
+    direction: str,
+    amount_minor: int,
+    occurred_on: date,
+    counterparty: str | None = None,
+    category: str | None = None,
+    note: str | None = None,
+    status: str = "confirmed",
+    txn_ref_raw: str | None = None,
+    receipt_upload_id: str | None = None,
+    source_item_id: str | None = None,
+    occurred_on_estimated: bool = False,
+    dedupe_flag: str = "none",
+) -> str:
+    """Insert one entry and return its id. The caller commits."""
+    entry_id = uuid.uuid4().hex
+    now = now_iso()
+    category_id, category = categories.resolve(conn, user_id, direction, category)
+    conn.execute(
+        "INSERT INTO entries (id, user_id, direction, amount_minor, occurred_on, "
+        "occurred_on_estimated, counterparty, category, category_id, note, status, txn_ref, "
+        "txn_ref_raw, dedupe_flag, receipt_upload_id, source_item_id, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            entry_id,
+            user_id,
+            direction,
+            amount_minor,
+            occurred_on.isoformat(),
+            1 if occurred_on_estimated else 0,
+            counterparty or None,
+            category,
+            category_id,
+            note or None,
+            status,
+            normalize_txn_ref(txn_ref_raw),
+            txn_ref_raw or None,
+            dedupe_flag,
+            receipt_upload_id,
+            source_item_id,
+            now,
+            now,
+        ),
+    )
+    return entry_id
+
+
+def link_source(conn: sqlite3.Connection, entry_id: str, source_item_id: str, kind: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO entry_sources (entry_id, source_item_id, link_kind, linked_at) "
+        "VALUES (?, ?, ?, ?)",
+        (entry_id, source_item_id, kind, now_iso()),
+    )

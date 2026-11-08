@@ -1,0 +1,9 @@
+[Unit]
+Description=Expense Tracker mail poll (read-only IMAP, then Claude reads receipts)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/expense-tracker
+EnvironmentFile=%h/expense-tracker/.env
+ExecStart=%h/expense-tracker/.venv/bin/python -m scripts.poll_mail
+TimeoutStartSec=900

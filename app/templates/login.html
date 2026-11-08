@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+{% if not configured %}
+  <p class="error">No users exist yet. On the server run <code>python -m app.users add NAME</code>.</p>
+{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/login" class="card stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Username
+    <input type="text" name="username" autocomplete="username" autocapitalize="none"
+           maxlength="64" required autofocus>
+  </label>
+  <label>Password
+    <input type="password" name="password" autocomplete="current-password" required>
+  </label>
+  <button type="submit" class="btn btn-primary">Log in</button>
+</form>
+{% endblock %}

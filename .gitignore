@@ -1,0 +1,23 @@
+﻿# Financial data and receipts
+data/
+receipts/
+uploads/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.age
+
+# Credentials and local environment
+.env
+.env.*
+!.env.example
+secrets/
+*.token.json
+
+# Python / tooling
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/

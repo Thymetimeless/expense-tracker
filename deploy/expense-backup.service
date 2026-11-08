@@ -1,0 +1,9 @@
+[Unit]
+Description=Expense Tracker nightly encrypted backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/expense-tracker
+EnvironmentFile=%h/expense-tracker/.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/expense-tracker/.venv/bin/python scripts/backup.py

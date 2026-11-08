@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Expenses{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  {% if authed %}
+  <header class="bar">
+    <a class="brand" href="/">Expenses</a>
+    <nav>
+      <a href="/categories" class="btn">Categories</a>
+      <a href="/review" class="btn">Review</a>
+      <a href="/receipt" class="btn">Photo</a>
+      <a href="/add" class="btn btn-primary">+ Add</a>
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-ghost">Log out ({{ username }})</button>
+      </form>
+    </nav>
+  </header>
+  {% endif %}
+  <main>
+    {% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

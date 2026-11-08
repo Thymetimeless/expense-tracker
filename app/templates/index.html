@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ month }} | Expenses{% endblock %}
+{% block content %}
+<div class="monthnav">
+  <a href="/?month={{ prev_month }}" aria-label="Previous month">&larr;</a>
+  <h1>{{ month }}</h1>
+  {% if next_month %}<a href="/?month={{ next_month }}" aria-label="Next month">&rarr;</a>{% else %}<span></span>{% endif %}
+</div>
+
+{% if mail_problems %}
+  <div class="error" role="alert">
+    <strong>Mail sync problem</strong>
+    <ul>{% for p in mail_problems %}<li>{{ p }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}
+{% if pending_count %}
+  <p class="flash"><a href="/review">{{ pending_count }} item{{ '' if pending_count == 1 else 's' }} waiting for your check</a></p>
+{% endif %}
+
+<section class="summary" aria-label="Month summary">
+  <div><span class="label">Income</span><span class="num in">{{ income|money }}</span></div>
+  <div><span class="label">Expense</span><span class="num out">{{ expense|money }}</span></div>
+  <div><span class="label">Net</span><span class="num">{{ net|money }}</span></div>
+  <div><span class="label">Spent today</span><span class="num">{{ spent_today|money }}</span></div>
+</section>
+
+{% if entries %}
+<ul class="entries">
+  {% for e in entries %}
+  <li>
+    <div class="main">
+      <span class="who">{{ e.counterparty or '(no payee)' }}</span>
+      <span class="meta">{{ e.occurred_on }}{% if e.category %} &middot; {{ e.category }}{% endif %}{% if e.status == 'pending_review' %} &middot; needs review{% endif %}</span>
+      {% if e.note %}<span class="meta">{{ e.note }}</span>{% endif %}
+    </div>
+    <div class="side">
+      <span class="num {{ 'in' if e.direction == 'income' else 'out' }}">{{ '+' if e.direction == 'income' else '-' }}{{ e.amount_minor|money }}</span>
+      <a class="btn btn-ghost small" href="/entries/{{ e.id }}/edit">Edit</a>
+      <form method="post" action="/entries/{{ e.id }}/delete" class="inline"
+            onsubmit="return confirm('Delete this entry?');">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-ghost small">Delete</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">No entries this month. <a href="/add">Add one</a>.</p>
+{% endif %}
+{% endblock %}

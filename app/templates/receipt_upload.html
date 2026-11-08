@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Receipt photo{% endblock %}
+{% block content %}
+<h1>Receipt photo</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+{% if disabled %}
+  <p class="error">{{ disabled }}</p>
+{% else %}
+  <form method="post" action="/receipt" enctype="multipart/form-data" class="card stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Photo of a receipt or payment slip
+      <input type="file" name="file" accept="image/jpeg,image/png,image/webp" required>
+    </label>
+    <p class="hint">The photo is cleaned of location data and read by Claude. You check the result before anything is saved, and the photo is deleted afterwards.</p>
+    <button type="submit" class="btn btn-primary">Read receipt</button>
+  </form>
+{% endif %}
+
+{% if pending %}
+  <h2>Waiting for your check</h2>
+  <ul class="entries">
+    {% for p in pending %}
+    <li><div class="main"><span class="who">Receipt from {{ p.created_at[:16]|replace('T', ' ') }} UTC</span></div>
+        <div class="side"><a class="btn small" href="/receipt/{{ p.id }}">Review</a></div></li>
+    {% endfor %}
+  </ul>
+{% endif %}
+{% endblock %}

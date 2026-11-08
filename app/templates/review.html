@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Review{% endblock %}
+{% block content %}
+<h1>Review</h1>
+
+{% if not pending and not details %}
+  <p class="empty">Nothing is waiting for your check.</p>
+{% endif %}
+
+{% if pending %}
+<h2>Waiting for confirmation</h2>
+<ul class="entries">
+  {% for item in pending %}
+  {% set e = item.entry %}
+  <li class="stacked">
+    <div class="row">
+      <div class="main">
+        <span class="who">{{ e.counterparty or e.src_domain or '(no payee)' }}</span>
+        <span class="meta">{{ e.occurred_on }}{% if e.occurred_on_estimated %} (date estimated){% endif %}{% if e.src_subject %} &middot; {{ e.src_subject }}{% endif %}{% if e.txn_ref_raw %} &middot; ref {{ e.txn_ref_raw }}{% endif %}</span>
+        {% if e.note %}<span class="meta">{{ e.note }}</span>{% endif %}
+      </div>
+      <div class="side">
+        <span class="num {{ 'in' if e.direction == 'income' else 'out' }}">{{ '+' if e.direction == 'income' else '-' }}{{ e.amount_minor|money }}</span>
+      </div>
+    </div>
+
+    {% if item.similar %}
+    <p class="hint">Looks similar to an existing entry. Is it the same payment?</p>
+    {% for s in item.similar %}
+    <form method="post" action="/entries/{{ e.id }}/merge" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="target" value="{{ s.id }}">
+      <button type="submit" class="btn small">Same as {{ s.occurred_on }}{% if s.counterparty %} &middot; {{ s.counterparty }}{% endif %}{% if s.txn_ref_raw %} &middot; ref {{ s.txn_ref_raw }}{% endif %}</button>
+    </form>
+    {% endfor %}
+    {% endif %}
+
+    <div class="actions">
+      <form method="post" action="/entries/{{ e.id }}/confirm" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-primary small">Confirm</button>
+      </form>
+      <form method="post" action="/entries/{{ e.id }}/reject" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-ghost small">Reject</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if details %}
+<h2>Needs details</h2>
+<ul class="entries">
+  {% for d in details %}
+  <li>
+    <div class="main">
+      <span class="who">{{ d.subject or '(no subject)' }}</span>
+      <span class="meta">{{ d.sender_domain or '' }} &middot; {{ d.received_at[:10] }}</span>
+    </div>
+    <div class="side"><a class="btn small" href="/inbox/{{ d.id }}">Complete</a></div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

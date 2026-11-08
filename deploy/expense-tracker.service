@@ -1,0 +1,16 @@
+# systemd USER unit. Install to ~/.config/systemd/user/ on the server (no sudo needed;
+# linger is already enabled for the user, so it starts at boot).
+[Unit]
+Description=Expense Tracker web app
+After=network.target
+
+[Service]
+WorkingDirectory=%h/expense-tracker
+EnvironmentFile=%h/expense-tracker/.env
+ExecStart=%h/expense-tracker/.venv/bin/uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8780
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

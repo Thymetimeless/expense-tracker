@@ -1,0 +1,270 @@
+"""SQLite access and schema migrations (stdlib sqlite3, no ORM)."""
+
+from __future__ import annotations
+
+import re
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Union
+
+from . import categories, security
+
+MIN_PASSWORD = 6
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,32}$")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _migration_users(conn: sqlite3.Connection) -> None:
+    """Add users and tie entries to a user. A legacy single password becomes user 'owner'."""
+    conn.executescript(
+        """
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        ALTER TABLE entries ADD COLUMN user_id INTEGER REFERENCES users(id);
+        CREATE INDEX idx_entries_user_date ON entries (user_id, occurred_on);
+        """
+    )
+    legacy = conn.execute("SELECT value FROM settings WHERE key = 'password_hash'").fetchone()
+    if legacy:
+        cursor = conn.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES ('owner', ?, ?)",
+            (legacy[0], _now_iso()),
+        )
+        conn.execute("UPDATE entries SET user_id = ?", (cursor.lastrowid,))
+        conn.execute("DELETE FROM settings WHERE key = 'password_hash'")
+
+
+def _migration_categories(conn: sqlite3.Connection) -> None:
+    """Two-level categories. Each user gets the default tree, and the free-text categories already
+    on their entries become categories (matched case-insensitively) and are linked by id."""
+    conn.executescript(
+        """
+        CREATE TABLE categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            parent_id INTEGER REFERENCES categories(id),
+            name TEXT NOT NULL COLLATE NOCASE,
+            direction TEXT NOT NULL CHECK (direction IN ('income', 'expense')),
+            sort INTEGER NOT NULL DEFAULT 0,
+            hidden INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, name)
+        );
+        CREATE INDEX idx_categories_user ON categories (user_id, parent_id);
+        ALTER TABLE entries ADD COLUMN category_id INTEGER REFERENCES categories(id);
+        CREATE INDEX idx_entries_category ON entries (category_id);
+        """
+    )
+    for user in conn.execute("SELECT id FROM users").fetchall():
+        user_id = user[0]
+        categories.ensure_defaults(conn, user_id)
+        used = conn.execute(
+            "SELECT category, direction, COUNT(*) AS n FROM entries "
+            "WHERE user_id = ? AND category IS NOT NULL AND category != '' "
+            "GROUP BY category COLLATE NOCASE, direction ORDER BY n DESC",
+            (user_id,),
+        ).fetchall()
+        for row in used:
+            category_id, name = categories.resolve(conn, user_id, row[1], row[0])
+            conn.execute(
+                "UPDATE entries SET category_id = ?, category = ? "
+                "WHERE user_id = ? AND category = ? COLLATE NOCASE",
+                (category_id, name, user_id, row[0]),
+            )
+    conn.commit()
+
+
+# Append new migrations to the end. Never edit or reorder existing ones.
+MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
+    """
+    CREATE TABLE entries (
+        id TEXT PRIMARY KEY,
+        direction TEXT NOT NULL CHECK (direction IN ('income', 'expense')),
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency TEXT NOT NULL DEFAULT 'THB',
+        occurred_on TEXT NOT NULL,
+        occurred_on_estimated INTEGER NOT NULL DEFAULT 0,
+        counterparty TEXT,
+        category TEXT,
+        note TEXT,
+        status TEXT NOT NULL DEFAULT 'confirmed'
+            CHECK (status IN ('confirmed', 'pending_review', 'rejected')),
+        txn_ref TEXT,
+        txn_ref_raw TEXT,
+        dedupe_flag TEXT NOT NULL DEFAULT 'none'
+            CHECK (dedupe_flag IN ('none', 'possible_duplicate')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_entries_date ON entries (occurred_on);
+    CREATE INDEX idx_entries_amount_date ON entries (amount_minor, occurred_on);
+    CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    """,
+    _migration_users,
+    """
+    CREATE TABLE receipt_uploads (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'saved', 'discarded', 'failed')),
+        extraction_json TEXT,
+        error TEXT,
+        image_path TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_receipt_user_created ON receipt_uploads (user_id, created_at);
+    ALTER TABLE entries ADD COLUMN receipt_upload_id TEXT REFERENCES receipt_uploads(id);
+    """,
+    """
+    CREATE TABLE mail_accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        address TEXT NOT NULL,
+        imap_host TEXT NOT NULL DEFAULT 'imap.gmail.com',
+        uidvalidity INTEGER,
+        last_uid INTEGER NOT NULL DEFAULT 0,
+        last_success_at TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (user_id, address)
+    );
+    CREATE TABLE source_items (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        account_id INTEGER REFERENCES mail_accounts(id),
+        source_type TEXT NOT NULL CHECK (source_type IN ('email', 'notification')),
+        external_id TEXT NOT NULL,
+        message_id TEXT,
+        content_hash TEXT,
+        sender_domain TEXT,
+        subject TEXT,
+        received_at TEXT NOT NULL,
+        prefilter_result TEXT NOT NULL
+            CHECK (prefilter_result IN ('passed', 'ignored', 'dropped_sensitive')),
+        prefilter_rule TEXT,
+        decision TEXT NOT NULL
+            CHECK (decision IN ('created', 'matched', 'pending', 'not_receipt', 'ignored',
+                                'dropped_sensitive', 'duplicate_content', 'error', 'discarded', 'saved')),
+        extraction_json TEXT,
+        entry_id TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        purge_after TEXT,
+        UNIQUE (account_id, external_id)
+    );
+    CREATE INDEX idx_source_user_hash ON source_items (user_id, content_hash);
+    CREATE INDEX idx_source_user_created ON source_items (user_id, created_at);
+    CREATE TABLE entry_sources (
+        entry_id TEXT NOT NULL REFERENCES entries(id),
+        source_item_id TEXT NOT NULL REFERENCES source_items(id),
+        link_kind TEXT NOT NULL
+            CHECK (link_kind IN ('created', 'matched', 'manual_matched')),
+        linked_at TEXT NOT NULL,
+        PRIMARY KEY (entry_id, source_item_id)
+    );
+    ALTER TABLE entries ADD COLUMN source_item_id TEXT REFERENCES source_items(id);
+    """,
+    _migration_categories,
+]
+
+
+def connect(path: str | Path) -> sqlite3.Connection:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=5)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")
+    row = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()
+    current = row["v"] or 0
+    for index, script in enumerate(MIGRATIONS, start=1):
+        if index <= current:
+            continue
+        if callable(script):
+            script(conn)
+        else:
+            conn.executescript(script)
+        conn.execute("INSERT INTO schema_version (version) VALUES (?)", (index,))
+        conn.commit()
+
+
+def get_setting(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+    conn.commit()
+
+
+def create_user(conn: sqlite3.Connection, username: str, password: str) -> int:
+    username = username.strip()
+    if not USERNAME_RE.match(username):
+        raise ValueError("Username must be 2-32 characters: letters, digits, _ . -")
+    if len(password) < MIN_PASSWORD:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD} characters.")
+    try:
+        cursor = conn.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+            (username, security.hash_password(password), _now_iso()),
+        )
+    except sqlite3.IntegrityError:
+        raise ValueError("That username already exists.") from None
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def set_user_password(conn: sqlite3.Connection, username: str, password: str) -> None:
+    if len(password) < MIN_PASSWORD:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD} characters.")
+    cursor = conn.execute(
+        "UPDATE users SET password_hash = ? WHERE username = ?",
+        (security.hash_password(password), username.strip()),
+    )
+    conn.commit()
+    if cursor.rowcount == 0:
+        raise ValueError("No such user.")
+
+
+def get_user_by_name(conn: sqlite3.Connection, username: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
+
+
+def get_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT id, username, created_at FROM users ORDER BY id").fetchall()
+
+
+def session_secret(conn: sqlite3.Connection) -> str:
+    secret = get_setting(conn, "session_secret")
+    if not secret:
+        secret = secrets.token_urlsafe(48)
+        set_setting(conn, "session_secret", secret)
+    return secret
