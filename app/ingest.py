@@ -141,23 +141,34 @@ def process_message(
         conn.commit()
         return "error"
 
+    return _settle(
+        conn,
+        lambda decision, **kw: _insert_source(conn, **common, result=result, rule=rule, decision=decision, **kw),
+        user_id=user_id,
+        found=found,
+        fallback_date=parsed.sent_at.astimezone(config.TZ).date(),
+    )
+
+
+def _settle(conn: sqlite3.Connection, record, *, user_id: int, found: extract.Extraction, fallback_date: date) -> str:
+    """Everything after the model has read an item: record it, check duplicates, create the entry.
+
+    `record(decision, **fields)` stores the source row and returns its id. Shared by mail and
+    notifications so both follow the same duplicate rule and both wait for the owner's check.
+    """
     payload = asdict(found)
     if not found.is_financial_record:
-        _insert_source(conn, **common, result=result, rule=rule, decision="not_receipt", extraction=payload)
+        record("not_receipt", extraction=payload)
         conn.commit()
         return "not_receipt"
 
     if found.direction is None or found.amount_minor is None:
-        _insert_source(conn, **common, result=result, rule=rule, decision="pending", extraction=payload)
+        record("pending", extraction=payload)
         conn.commit()
         return "pending"
 
     estimated = found.occurred_on is None
-    when = (
-        date.fromisoformat(found.occurred_on)
-        if found.occurred_on
-        else parsed.sent_at.astimezone(config.TZ).date()
-    )
+    when = date.fromisoformat(found.occurred_on) if found.occurred_on else fallback_date
     candidate = dedupe.Candidate(
         direction=found.direction,
         amount_minor=found.amount_minor,
@@ -168,10 +179,7 @@ def process_message(
     verdict = dedupe.classify(conn, user_id, candidate)
 
     if verdict.action == "duplicate":
-        source_id = _insert_source(
-            conn, **common, result=result, rule=rule, decision="matched", extraction=payload,
-            entry_id=verdict.entry_id,
-        )
+        source_id = record("matched", extraction=payload, entry_id=verdict.entry_id)
         entries.link_source(conn, verdict.entry_id, source_id, "matched")
         conn.commit()
         return "matched"
@@ -190,10 +198,106 @@ def process_message(
         dedupe_flag="possible_duplicate" if (verdict.action == "review" or verdict.possible_duplicate) else "none",
         source_item_id=None,
     )
-    real_source = _insert_source(
-        conn, **common, result=result, rule=rule, decision="created", extraction=payload, entry_id=entry_id
-    )
+    real_source = record("created", extraction=payload, entry_id=entry_id)
     conn.execute("UPDATE entries SET source_item_id = ? WHERE id = ?", (real_source, entry_id))
     entries.link_source(conn, entry_id, real_source, "created")
     conn.commit()
     return "created"
+
+
+def process_notification(
+    conn: sqlite3.Connection,
+    extractor: extract.Extractor,
+    *,
+    user_id: int,
+    package: str,
+    title: str,
+    text: str,
+    posted_at: datetime,
+    key: str | None,
+    today: date,
+    llm_budget: int = 1_000_000,
+) -> str:
+    """Handle one phone notification from an allow-listed app. Commits its own work.
+
+    Same order as mail: skip if seen, skip if the same text was seen, drop one-time codes locally,
+    redact card numbers, read with Claude, check duplicates, then wait for the owner's check.
+    """
+    from . import notify  # local import: notify has no dependency on this module
+
+    external_id = notify.external_id(package, title, text, posted_at, key)
+    if conn.execute(
+        "SELECT 1 FROM source_items WHERE user_id = ? AND source_type = 'notification' AND external_id = ?",
+        (user_id, external_id),
+    ).fetchone():
+        return "seen"
+
+    chash = notify.content_hash(package, title, text)
+
+    def record(decision: str, *, result: str = "passed", rule: str = "allowed-app", **fields) -> str:
+        source_id = uuid.uuid4().hex
+        keep_subject = decision in ("ignored", "dropped_sensitive", "not_receipt", "error", "duplicate_content")
+        purge_after = (
+            (datetime.now(timezone.utc) + timedelta(days=SUBJECT_KEEP_DAYS)).isoformat(timespec="seconds")
+            if keep_subject
+            else None
+        )
+        extraction = fields.get("extraction")
+        conn.execute(
+            "INSERT INTO source_items (id, user_id, account_id, source_type, external_id, message_id, "
+            "content_hash, sender_domain, subject, received_at, prefilter_result, prefilter_rule, "
+            "decision, extraction_json, entry_id, error, created_at, purge_after) "
+            "VALUES (?, ?, NULL, 'notification', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                source_id, user_id, external_id, chash, package[:150], (title or "")[:200],
+                posted_at.astimezone(timezone.utc).isoformat(timespec="seconds"), result, rule, decision,
+                json.dumps(extraction) if extraction is not None else None, fields.get("entry_id"),
+                fields.get("error"), entries.now_iso(), purge_after,
+            ),
+        )  # fmt: skip
+        return source_id
+
+    if conn.execute(
+        "SELECT id FROM source_items WHERE user_id = ? AND content_hash = ? "
+        "AND decision IN ('created', 'matched', 'pending', 'saved') LIMIT 1",
+        (user_id, chash),
+    ).fetchone():
+        record("duplicate_content", rule="same-text")
+        conn.commit()
+        return "duplicate_content"
+
+    if not (text or "").strip() and not (title or "").strip():
+        record("ignored", result="ignored", rule="empty")
+        conn.commit()
+        return "ignored"
+
+    if notify.is_sensitive(title, text):
+        record("dropped_sensitive", result="dropped_sensitive", rule="otp-strong")
+        conn.commit()
+        return "dropped_sensitive"
+
+    if llm_budget <= 0:
+        record("error", error="daily reading limit reached")
+        conn.commit()
+        return "error"
+
+    try:
+        raw = extractor.extract_text(
+            notify.model_text(title, text),
+            "notification",
+            {"App": package, "Notification time": posted_at.date().isoformat()},
+            today,
+        )
+        found = extract.validate_extraction(raw, today)
+    except extract.ExtractionError as exc:
+        record("error", error=str(exc))
+        conn.commit()
+        return "error"
+    except Exception:
+        record("error", error="unexpected error")
+        conn.commit()
+        return "error"
+
+    return _settle(
+        conn, record, user_id=user_id, found=found, fallback_date=posted_at.astimezone(config.TZ).date()
+    )

@@ -32,6 +32,7 @@
       <a href="/import" class="btn">Import</a>
       <a href="/recurring" class="btn">Recurring</a>
       <a href="/categories" class="btn">Categories</a>
+      <a href="/devices" class="btn">Phone</a>
       <a href="/review" class="btn">Review</a>
       <a href="/receipt" class="btn">Photo</a>
       <a href="/add" class="btn btn-primary">+ Add</a>
@@ -52,7 +53,7 @@
     <a href="/review" {% if path.startswith('/review') or path.startswith('/inbox') %}aria-current="page"{% endif %}>{{ icon('review') }}<span>Review</span></a>
     <a href="/add" class="tab-add" aria-label="Add entry" {% if path == '/add' %}aria-current="page"{% endif %}><span class="fab">{{ icon('add') }}</span></a>
     <a href="/stats" {% if path.startswith('/stats') %}aria-current="page"{% endif %}>{{ icon('stats') }}<span>Stats</span></a>
-    <a href="/more" {% if path.startswith('/more') or path.startswith('/import') or path.startswith('/recurring') or path.startswith('/categories') or path.startswith('/receipt') %}aria-current="page"{% endif %}>{{ icon('more') }}<span>More</span></a>
+    <a href="/more" {% if path.startswith('/more') or path.startswith('/import') or path.startswith('/recurring') or path.startswith('/categories') or path.startswith('/receipt') or path.startswith('/devices') %}aria-current="page"{% endif %}>{{ icon('more') }}<span>More</span></a>
   </nav>
   {% endif %}
 </body>

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
+import threading
 import uuid
 from contextlib import closing
 from dataclasses import asdict
@@ -12,13 +14,15 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import categories, config, db, entries, extract, imports, recurring, security, statement, stats
+from . import (
+    categories, config, db, entries, extract, imports, ingest, notify, recurring, security, statement, stats,
+)  # fmt: skip
 from .money import format_minor, parse_amount_minor
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -115,6 +119,7 @@ def create_app(
     extractor: extract.Extractor | None = None,
     extract_users: set[str] | None = None,
     daily_limit: int | None = None,
+    notification_limit: int | None = None,
 ) -> FastAPI:
     path = Path(db_file) if db_file else config.db_path()
     with closing(db.connect(path)) as conn:
@@ -129,6 +134,7 @@ def create_app(
         )
     allowed_users = config.extract_users() if extract_users is None else {u.lower() for u in extract_users}
     limit_per_day = config.receipt_daily_limit() if daily_limit is None else daily_limit
+    notify_limit = config.notify_daily_limit() if notification_limit is None else notification_limit
     receipts_dir = path.parent / "receipts"
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -714,6 +720,149 @@ def create_app(
             csrf,
             lambda: categories.move(conn, user["id"], category_id, parse_parent(parent_id)),
             "Category moved.",
+        )
+
+    # ---- phone notifications -------------------------------------------------------------
+
+    notify_lock = threading.Lock()  # one notification at a time, so the reader is never "busy"
+
+    def run_notification(user_id: int, clean: dict) -> None:
+        """Read one notification in the background. Never raises: the phone already got its answer."""
+        try:
+            with closing(db.connect(app.state.db_path)) as conn, notify_lock:
+                since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+                used = conn.execute(
+                    "SELECT COUNT(*) FROM source_items WHERE user_id = ? AND source_type = 'notification' "
+                    "AND prefilter_result = 'passed' AND decision NOT IN ('duplicate_content') AND created_at >= ?",
+                    (user_id, since),
+                ).fetchone()[0]
+                ingest.process_notification(
+                    conn,
+                    extractor,
+                    user_id=user_id,
+                    today=config.today(),
+                    llm_budget=max(0, notify_limit - used),
+                    **clean,
+                )
+        except Exception:
+            logging.getLogger("expense.notify").exception("notification processing failed")
+
+    @app.post("/api/notifications")
+    async def api_notifications(request: Request, background: BackgroundTasks):
+        header = request.headers.get("authorization", "")
+        token = header[7:].strip() if header.lower().startswith("bearer ") else None
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > notify.MAX_BODY_BYTES:
+            return JSONResponse({"error": "Body too large."}, status_code=413)
+        body = await request.body()
+        if len(body) > notify.MAX_BODY_BYTES:
+            return JSONResponse({"error": "Body too large."}, status_code=413)
+        with closing(db.connect(app.state.db_path)) as conn:
+            user = notify.verify_token(conn, token)
+            if user is None:
+                return JSONResponse(
+                    {"error": "Invalid or revoked token."}, status_code=401, headers={"WWW-Authenticate": "Bearer"}
+                )
+            try:
+                data = json.loads(body)
+            except ValueError:
+                return JSONResponse({"error": "The body must be JSON."}, status_code=400)
+            clean, error = notify.parse_payload(data)
+            if error:
+                return JSONResponse({"error": error}, status_code=422)
+            if not notify.is_allowed(conn, user["id"], clean["package"]):
+                return JSONResponse({"status": "ignored", "reason": "app is not on the allow-list"})
+            disabled = disabled_reason(user)
+            if disabled:
+                return JSONResponse({"error": disabled}, status_code=503)
+            user_id = int(user["id"])
+        background.add_task(run_notification, user_id, clean)
+        return JSONResponse({"status": "accepted"}, status_code=202)
+
+    def render_devices(request, conn, user, new_token=None, error=None, status=200):
+        return render(
+            request,
+            "devices.html",
+            {
+                "tokens": notify.list_tokens(conn, user["id"]),
+                "apps": notify.list_apps(conn, user["id"]),
+                "new_token": new_token,
+                "error": error,
+                "endpoint": f"https://{request.headers.get('host', 'your-server')}/api/notifications",
+                "disabled": disabled_reason(user),
+            },
+            status=status,
+        )
+
+    @app.get("/devices", response_class=HTMLResponse)
+    def devices_page(
+        request: Request,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return render_devices(request, conn, user)
+
+    @app.post("/devices/add", response_class=HTMLResponse)
+    def devices_add(
+        request: Request,
+        name: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        try:
+            token = notify.create_token(conn, user["id"], name)
+        except ValueError as exc:
+            return render_devices(request, conn, user, error=str(exc), status=400)
+        # Shown in this response only: the token is never stored in clear text or in the session.
+        return render_devices(request, conn, user, new_token=token)
+
+    def devices_action(request: Request, csrf: str, action, message: str):
+        security.verify_csrf(request.session, csrf)
+        try:
+            if not action():
+                raise HTTPException(status_code=404, detail="Not found.")
+            request.session["flash"] = message
+        except ValueError as exc:
+            request.session["flash"] = str(exc)
+        return RedirectResponse("/devices", status_code=303)
+
+    @app.post("/devices/{token_id}/revoke")
+    def devices_revoke(
+        request: Request,
+        token_id: int,
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return devices_action(
+            request, csrf, lambda: notify.revoke_token(conn, user["id"], token_id), "Device revoked."
+        )
+
+    @app.post("/devices/apps/add")
+    def devices_app_add(
+        request: Request,
+        package: str = Form(""),
+        label: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return devices_action(
+            request, csrf, lambda: notify.add_app(conn, user["id"], package, label) or True, "App added."
+        )
+
+    @app.post("/devices/apps/remove")
+    def devices_app_remove(
+        request: Request,
+        package: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return devices_action(
+            request, csrf, lambda: notify.remove_app(conn, user["id"], package.strip()), "App removed."
         )
 
     # ---- recurring entries ---------------------------------------------------------------

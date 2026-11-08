@@ -64,6 +64,11 @@ def mail_daily_limit() -> int:
     return int(os.environ.get("EXPENSE_MAIL_DAILY_LIMIT", "60"))
 
 
+def notify_daily_limit() -> int:
+    """Most phone notifications read by the model per user in 24 hours."""
+    return int(os.environ.get("EXPENSE_NOTIFY_DAILY_LIMIT", "60"))
+
+
 def keep_api_key() -> bool:
     """Only for owners who deliberately choose API-key billing instead of the login."""
     return os.environ.get("EXPENSE_CLAUDE_USE_API_KEY", "0") == "1"

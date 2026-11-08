@@ -161,6 +161,11 @@ def has_strong_otp(text: str) -> bool:
     return bool(_STRONG_OTP.search(text)) and bool(_CODE.search(text))
 
 
+def has_weak_otp(text: str) -> bool:
+    """Words that suggest a code may be present even without an explicit OTP label."""
+    return bool(_WEAK_OTP.search(text))
+
+
 def redact_codes(text: str) -> str:
     """Remove stand-alone 4-8 digit numbers, except reference numbers and amounts."""
 

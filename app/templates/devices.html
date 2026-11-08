@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Phone notifications{% endblock %}
+{% block content %}
+<h1>Phone notifications</h1>
+<p class="hint">Your phone sends notifications from the apps you allow to this server. Each one is read, checked
+  against your existing entries, and waits in Review. One-time codes are dropped on the server and card numbers
+  are removed before anything is read.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if disabled %}<p class="error">{{ disabled }} Notifications will be refused until that is fixed.</p>{% endif %}
+
+{% if new_token %}
+<section class="card stack" aria-label="New device token">
+  <h2>Copy this token now</h2>
+  <p class="hint">It is shown only once. If you lose it, revoke the device and add it again.</p>
+  <input type="text" readonly value="{{ new_token }}" onfocus="this.select()" aria-label="Device token">
+</section>
+{% endif %}
+
+<section class="card stack">
+  <h2>Address</h2>
+  <p><code>POST {{ endpoint }}</code></p>
+  <p class="hint">Header <code>Authorization: Bearer YOUR_TOKEN</code>, JSON body with <code>package</code>,
+    <code>title</code>, <code>text</code> and optionally <code>posted_at</code> and <code>key</code>.
+    The phone must be connected to Tailscale.</p>
+</section>
+
+<h2>Devices</h2>
+{% if tokens %}
+<ul class="entries">
+  {% for t in tokens %}
+  <li>
+    <div class="main">
+      <span class="who">{{ t.name }}</span>
+      <span class="meta">added {{ t.created_at[:10] }} &middot; {% if t.last_used_at %}last used {{ t.last_used_at[:16]|replace('T', ' ') }} UTC{% else %}never used{% endif %}</span>
+    </div>
+    <div class="side">
+      <form method="post" action="/devices/{{ t.id }}/revoke" class="inline"
+            onsubmit="return confirm('Revoke this device? It will stop working.');">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-ghost small">Revoke</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">No devices yet.</p>
+{% endif %}
+<form method="post" action="/devices/add" class="card stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Add a device <input type="text" name="name" maxlength="60" placeholder="for example: My phone" required></label>
+  <button type="submit" class="btn btn-primary">Create token</button>
+</form>
+
+<h2>Allowed apps</h2>
+<p class="hint">Only notifications from these apps are read. Use the Android package name.</p>
+{% if apps %}
+<ul class="entries">
+  {% for a in apps %}
+  <li>
+    <div class="main">
+      <span class="who">{{ a.label or a.package }}</span>
+      {% if a.label %}<span class="meta">{{ a.package }}</span>{% endif %}
+    </div>
+    <div class="side">
+      <form method="post" action="/devices/apps/remove" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="package" value="{{ a.package }}">
+        <button type="submit" class="btn btn-ghost small">Remove</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">No apps yet, so every notification is ignored.</p>
+{% endif %}
+<form method="post" action="/devices/apps/add" class="card stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Package name <input type="text" name="package" maxlength="150" placeholder="com.example.bank" autocapitalize="none" required></label>
+  <label>Label (optional) <input type="text" name="label" maxlength="60" placeholder="for example: My bank"></label>
+  <button type="submit" class="btn btn-primary">Allow this app</button>
+</form>
+{% endblock %}

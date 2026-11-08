@@ -229,6 +229,25 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
         PRIMARY KEY (rule_id, occurs_on)
     );
     """,
+    """
+    CREATE TABLE device_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT,
+        revoked INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_tokens_user ON device_tokens (user_id);
+    CREATE TABLE notification_apps (
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        package TEXT NOT NULL,
+        label TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, package)
+    );
+    """,
 ]
 
 
