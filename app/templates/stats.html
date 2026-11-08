@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Stats | Expenses{% endblock %}
+{% macro breakdown(title, data, gradient, tone) %}
+<section class="card stack" aria-label="{{ title }}">
+  <h2>{{ title }}</h2>
+  {% if data.groups %}
+  <div class="donut-wrap">
+    <div class="donut" style="background: {{ gradient }};" role="img"
+         aria-label="{{ title }}: total {{ data.total|money }}, largest {{ data.groups[0].name }} {{ data.groups[0].pct }}%">
+      <span class="donut-total">{{ data.total|money }}</span>
+    </div>
+    <ul class="legend">
+      {% for g in data.groups %}
+      <li>
+        <details>
+          <summary>
+            <span class="swatch" style="background: {{ g.color }};"></span>
+            <span class="legend-name">{{ g.name }}</span>
+            <span class="legend-pct">{{ g.pct }}%</span>
+            <span class="num">{{ g.total|money }}</span>
+          </summary>
+          {% if g.children %}
+          <ul class="legend-children">
+            {% for c in g.children %}<li><span>{{ c.name }}</span><span class="num">{{ c.total|money }}</span></li>{% endfor %}
+          </ul>
+          {% endif %}
+        </details>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% else %}
+  <p class="empty">Nothing here for this period.</p>
+  {% endif %}
+</section>
+{% endmacro %}
+{% block content %}
+<div class="monthnav">
+  <a href="/stats?month={{ prev_month }}&amp;span={{ span }}" aria-label="Previous month">&larr;</a>
+  <h1>{% if span == 1 %}{{ month }}{% else %}{{ range_start }} to {{ month }}{% endif %}</h1>
+  {% if next_month %}<a href="/stats?month={{ next_month }}&amp;span={{ span }}" aria-label="Next month">&rarr;</a>{% else %}<span></span>{% endif %}
+</div>
+
+<nav class="spans" aria-label="Period length">
+  {% for n, label in [(1, 'Month'), (3, '3 months'), (12, '12 months')] %}
+  <a class="btn {{ 'btn-primary' if span == n else '' }}" href="/stats?month={{ month }}&amp;span={{ n }}"
+     {% if span == n %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+<section class="summary" aria-label="Period summary">
+  <div><span class="label">Income</span><span class="num in">{{ totals.income|money }}</span></div>
+  <div><span class="label">Expense</span><span class="num out">{{ totals.expense|money }}</span></div>
+  <div><span class="label">Net</span><span class="num">{{ totals.net|money }}</span></div>
+</section>
+<p class="hint">Only confirmed entries are counted.</p>
+
+{{ breakdown('Expenses by category', expense, expense_gradient, 'out') }}
+{{ breakdown('Income by category', income, income_gradient, 'in') }}
+
+<section class="card stack" aria-label="Top payees">
+  <h2>Top payees</h2>
+  {% if payees %}
+  <ul class="legend">
+    {% for p in payees %}
+    <li class="payee"><span class="legend-name">{{ p.name }}</span><span class="legend-pct">{{ p.n }}&times;</span><span class="num">{{ p.total|money }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No expenses with a payee in this period.</p>
+  {% endif %}
+</section>
+
+<section class="card stack" aria-label="Last 12 months">
+  <h2>Last 12 months</h2>
+  <p class="hint"><span class="swatch in-bg"></span> Income &nbsp; <span class="swatch out-bg"></span> Expense</p>
+  <ul class="bars">
+    {% for m in months %}
+    <li>
+      <a class="bar-month" href="/stats?month={{ m.month }}">{{ m.month }}</a>
+      <div class="bar-pair">
+        <div class="bar-track"><div class="bar-fill in-bg" style="width: {{ m.income_pct }}%;"></div><span class="num">{{ m.income|money }}</span></div>
+        <div class="bar-track"><div class="bar-fill out-bg" style="width: {{ m.expense_pct }}%;"></div><span class="num">{{ m.expense|money }}</span></div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

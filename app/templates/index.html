@@ -1,11 +1,50 @@
 {% extends "base.html" %}
 {% block title %}{{ month }} | Expenses{% endblock %}
 {% block content %}
+{% set qs = ('&' ~ filter_qs) if filter_qs else '' %}
 <div class="monthnav">
-  <a href="/?month={{ prev_month }}" aria-label="Previous month">&larr;</a>
+  <a href="/?month={{ prev_month }}{{ qs }}" aria-label="Previous month">&larr;</a>
   <h1>{{ month }}</h1>
-  {% if next_month %}<a href="/?month={{ next_month }}" aria-label="Next month">&rarr;</a>{% else %}<span></span>{% endif %}
+  {% if next_month %}<a href="/?month={{ next_month }}{{ qs }}" aria-label="Next month">&rarr;</a>{% else %}<span></span>{% endif %}
 </div>
+
+<details class="filters card" {% if filters_active or filter_error %}open{% endif %}>
+  <summary>Search and filter{% if filters_active %} (on){% endif %}</summary>
+  <form method="get" action="/" class="stack">
+    <input type="hidden" name="month" value="{{ month }}">
+    <label>Search payee, note or category
+      <input type="text" name="q" maxlength="200" value="{{ filters.q }}">
+    </label>
+    <label>Category
+      <select name="category">
+        <option value="">Any category</option>
+        {% for g in categories %}
+        <optgroup label="{{ g.name }}">
+          {% if g.id %}<option value="{{ g.name }}" {% if filters.category|lower == g.name|lower %}selected{% endif %}>{{ g.name }} (all)</option>{% endif %}
+          {% for c in g.children %}<option value="{{ c.name }}" {% if filters.category|lower == c.name|lower %}selected{% endif %}>{{ g.name }} &rsaquo; {{ c.name }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Type
+      <select name="direction">
+        <option value="">Income and expense</option>
+        <option value="expense" {% if filters.direction == 'expense' %}selected{% endif %}>Expense</option>
+        <option value="income" {% if filters.direction == 'income' %}selected{% endif %}>Income</option>
+      </select>
+    </label>
+    <div class="row2">
+      <label>Min amount <input type="text" name="min_amount" inputmode="decimal" value="{{ filters.min_amount }}"></label>
+      <label>Max amount <input type="text" name="max_amount" inputmode="decimal" value="{{ filters.max_amount }}"></label>
+    </div>
+    {% if filter_error %}<p class="error" role="alert">{{ filter_error }}</p>{% endif %}
+    <div class="row2">
+      <button type="submit" class="btn btn-primary">Apply</button>
+      <a class="btn" href="/?month={{ month }}">Clear</a>
+    </div>
+  </form>
+</details>
+{% if filters_active %}<p class="hint">Showing filtered entries. The totals below cover only these entries.</p>{% endif %}
 
 {% if mail_problems %}
   <div class="error" role="alert">

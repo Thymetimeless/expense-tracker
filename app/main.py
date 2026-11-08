@@ -10,6 +10,7 @@ from contextlib import closing
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import categories, config, db, entries, extract, security
+from . import categories, config, db, entries, extract, security, stats
 from .money import format_minor, parse_amount_minor
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -34,18 +35,8 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _month_bounds(month: str) -> tuple[str, str]:
-    year, mon = int(month[:4]), int(month[5:7])
-    first = date(year, mon, 1)
-    nxt = date(year + (mon == 12), 1 if mon == 12 else mon + 1, 1)
-    return first.isoformat(), nxt.isoformat()
-
-
-def _shift_month(month: str, delta: int) -> str:
-    year, mon = int(month[:4]), int(month[5:7])
-    index = year * 12 + (mon - 1) + delta
-    return f"{index // 12:04d}-{index % 12 + 1:02d}"
-
+_month_bounds = stats.month_bounds
+_shift_month = stats.shift_month
 
 MAIL_STALE_AFTER = timedelta(hours=2)
 
@@ -261,6 +252,11 @@ def create_app(
     def index(
         request: Request,
         month: str | None = None,
+        q: str = "",
+        category: str = "",
+        direction: str = "",
+        min_amount: str = "",
+        max_amount: str = "",
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
@@ -268,12 +264,49 @@ def create_app(
         current = today.strftime("%Y-%m")
         selected = month if month and MONTH_RE.match(month) else current
         start, end = _month_bounds(selected)
+
+        filters = {
+            "q": q.strip()[:MAX_TEXT],
+            "category": category.strip()[:MAX_TEXT],
+            "direction": direction if direction in ("income", "expense") else "",
+            "min_amount": min_amount.strip()[:20],
+            "max_amount": max_amount.strip()[:20],
+        }
+        where, args, filter_error = ["user_id = ?", "status != 'rejected'", "occurred_on >= ?", "occurred_on < ?"], [user["id"], start, end], None
+        if filters["q"]:
+            where.append(
+                "(instr(lower(COALESCE(counterparty, '')), lower(?)) > 0 "
+                "OR instr(lower(COALESCE(note, '')), lower(?)) > 0 "
+                "OR instr(lower(COALESCE(category, '')), lower(?)) > 0)"
+            )
+            args += [filters["q"]] * 3
+        if filters["category"]:
+            found = categories.find(conn, user["id"], filters["category"])
+            if found is None:
+                where.append("0")
+            else:
+                ids = [found["id"]] + [
+                    r["id"] for r in conn.execute("SELECT id FROM categories WHERE parent_id = ?", (found["id"],))
+                ]
+                where.append(f"category_id IN ({','.join('?' * len(ids))})")
+                args += ids
+        if filters["direction"]:
+            where.append("direction = ?")
+            args.append(filters["direction"])
+        for key, op in (("min_amount", ">="), ("max_amount", "<=")):
+            if filters[key]:
+                try:
+                    where.append(f"amount_minor {op} ?")
+                    args.append(parse_amount_minor(filters[key]))
+                except ValueError:
+                    where.pop()
+                    filter_error = "Amount filters must be numbers like 120 or 45.50."
         rows = conn.execute(
-            "SELECT * FROM entries WHERE user_id = ? AND status != 'rejected' "
-            "AND occurred_on >= ? AND occurred_on < ? "
+            f"SELECT * FROM entries WHERE {' AND '.join(where)} "
             "ORDER BY occurred_on DESC, created_at DESC",
-            (user["id"], start, end),
+            args,
         ).fetchall()
+        active_filters = {k: v for k, v in filters.items() if v}
         # Only confirmed entries count in the totals; pending ones wait for the owner.
         confirmed = [r for r in rows if r["status"] == "confirmed"]
         income = sum(r["amount_minor"] for r in confirmed if r["direction"] == "income")
@@ -303,6 +336,44 @@ def create_app(
                 "expense": expense,
                 "net": income - expense,
                 "spent_today": spent_today,
+                "filters": filters,
+                "filters_active": bool(active_filters),
+                "filter_qs": urlencode(active_filters),
+                "filter_error": filter_error,
+                "categories": category_choices(conn, user["id"]),
+            },
+        )
+
+    @app.get("/stats", response_class=HTMLResponse)
+    def stats_page(
+        request: Request,
+        month: str | None = None,
+        span: int = 1,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        current = config.today().strftime("%Y-%m")
+        selected = month if month and MONTH_RE.match(month) and month <= current else current
+        span = span if span in (1, 3, 12) else 1
+        start, end = stats.range_bounds(selected, span)
+        expense = stats.category_breakdown(conn, user["id"], start, end, "expense")
+        income = stats.category_breakdown(conn, user["id"], start, end, "income")
+        return render(
+            request,
+            "stats.html",
+            {
+                "month": selected,
+                "span": span,
+                "range_start": start[:7],
+                "prev_month": _shift_month(selected, -1),
+                "next_month": _shift_month(selected, 1) if selected < current else None,
+                "totals": stats.range_totals(conn, user["id"], start, end),
+                "expense": expense,
+                "income": income,
+                "expense_gradient": stats.conic_gradient(expense["groups"]),
+                "income_gradient": stats.conic_gradient(income["groups"]),
+                "months": stats.monthly_totals(conn, user["id"], selected, 12),
+                "payees": stats.top_counterparties(conn, user["id"], start, end),
             },
         )
 
