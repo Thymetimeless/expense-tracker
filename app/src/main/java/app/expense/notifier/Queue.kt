@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 data class QueuedItem(val id: Long, val payload: String)
 
 /** Notifications waiting to be sent, so nothing is lost while the phone is offline or Tailscale is off. */
-class Queue(context: Context) : SQLiteOpenHelper(context.applicationContext, "queue.db", null, 1), Store {
+class Queue(context: Context, name: String = "queue.db") : SQLiteOpenHelper(context.applicationContext, name, null, 1), Store {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE queue (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, created_at INTEGER NOT NULL)")
     }

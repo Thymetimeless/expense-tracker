@@ -12,6 +12,16 @@ class Prefs(context: Context) {
         get() = prefs.getStringSet("allowed", emptySet()) ?: emptySet()
         set(value) = prefs.edit().putStringSet("allowed", HashSet(value)).apply()
 
+    /** The phone albums to watch for slips, as last downloaded from the tracker. Empty means no picture leaves the phone. */
+    var allowedAlbums: Set<String>
+        get() = prefs.getStringSet("albums", emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet("albums", HashSet(value)).apply()
+
+    /** Pictures added up to this time (Unix seconds) have been looked at. 0 means never scanned. */
+    var lastPhotoScan: Long
+        get() = prefs.getLong("last_photo_scan", 0L)
+        set(value) = prefs.edit().putLong("last_photo_scan", value).apply()
+
     /** True after the server refused the session cookie (expired or signed out), until a request works again. */
     var authFailed: Boolean
         get() = prefs.getBoolean("auth_failed", false)
@@ -21,6 +31,10 @@ class Prefs(context: Context) {
     var availableUpdate: UpdateInfo?
         get() = UpdateInfo.parse(prefs.getString("update_info", null))
         set(value) = prefs.edit().putString("update_info", value?.toJson()).apply()
+
+    var askedPhotoPermission: Boolean
+        get() = prefs.getBoolean("asked_photos", false)
+        set(value) = prefs.edit().putBoolean("asked_photos", value).apply()
 
     var askedNotificationPermission: Boolean
         get() = prefs.getBoolean("asked_notifications", false)

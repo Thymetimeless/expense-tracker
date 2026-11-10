@@ -8,6 +8,9 @@
     <!-- The app asks for everything it needs through notifications, and for background use through the battery prompt. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Look for payment slips in the albums the user chose on the tracker. Pictures in other albums are never read. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- See launcher apps for the "pick from this phone's apps" list without asking for every installed package. -->
     <queries>
@@ -20,7 +23,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Expense Notifier"
+        android:label="${appLabel}"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light">
 
@@ -51,7 +54,7 @@
         <service
             android:name=".NotificationService"
             android:exported="true"
-            android:label="Expense Notifier"
+            android:label="${appLabel}"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

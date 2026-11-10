@@ -12,6 +12,12 @@ val signingProps: Properties? = System.getenv("EXPENSE_NOTIFIER_SIGNING")
     ?.takeIf { it.exists() }
     ?.let { source -> Properties().apply { source.inputStream().use { load(it) } } }
 
+// Optional test build against another server, installed next to the real app:
+//   gradlew assembleRelease -PserverUrl=https://host:8443 -PappIdSuffix=.desktop -PappLabel="Expense (desktop)"
+val serverUrl = (findProperty("serverUrl") as String?) ?: "https://thyme.example.ts.net"
+val appIdSuffix = (findProperty("appIdSuffix") as String?) ?: ""
+val appLabel = (findProperty("appLabel") as String?) ?: "Expense Notifier"
+
 android {
     namespace = "app.expense.notifier"
     compileSdk = 35
@@ -20,8 +26,10 @@ android {
         applicationId = "app.expense.notifier"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
+        if (appIdSuffix.isNotEmpty()) applicationIdSuffix = appIdSuffix
+        manifestPlaceholders["appLabel"] = appLabel
     }
 
     signingConfigs {
@@ -39,7 +47,7 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
-            buildConfigField("String", "SERVER_URL", "\"https://thyme.example.ts.net\"")
+            buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
         }
         debug {
             // The emulator reaches a test server on this PC at 10.0.2.2 (debug builds allow plain http).

@@ -81,6 +81,25 @@ class WebActivity : Activity() {
         load()
     }
 
+    /** Asks once for access to pictures when albums are allowed on the tracker; after that a notification points to the settings. */
+    private fun askForPhotos() {
+        val prefs = Prefs(this)
+        if (prefs.askedPhotoPermission || !PhotoSync.needsPermission(this)) return
+        prefs.askedPhotoPermission = true
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+        requestPermissions(arrayOf(permission), REQ_PHOTOS)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        @Suppress("DEPRECATION") super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PHOTOS) {
+            Setup.refresh(this)
+            PhotoWorker.ensureWatching(this)
+            PhotoWorker.scanNow(this)
+        }
+    }
+
     private fun load() {
         errorPanel.visibility = View.GONE
         web.visibility = View.VISIBLE
@@ -90,6 +109,7 @@ class WebActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        askForPhotos()
         Setup.refresh(this)
         if (Auth.cookie() != null) SendWorker.enqueue(this)  // anything queued while signed out goes now
     }
@@ -127,6 +147,11 @@ class WebActivity : Activity() {
 
     /** Lets the tracker's Phone notifications page list this phone's apps. Only pages of the tracker are ever loaded here. */
     private inner class AppBridge {
+        /** The phone's picture albums with their sizes, for the tracker's Photo albums list. Empty without access to pictures. */
+        @JavascriptInterface
+        fun photoAlbums(): String =
+            JSONArray(Gallery.albums(this@WebActivity).map { JSONObject().put("name", it.first).put("count", it.second) }).toString()
+
         @JavascriptInterface
         fun installedApps(): String {
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -182,5 +207,6 @@ class WebActivity : Activity() {
 
     private companion object {
         const val REQ_FILE = 1
+        const val REQ_PHOTOS = 2
     }
 }

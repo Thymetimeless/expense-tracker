@@ -27,6 +27,15 @@ object Maintenance {
             is AppsResult.Failed -> {}  // offline: keep the list we have
         }
         if (!prefs.authFailed) {
+            when (val albums = AllowList.fetch(session, "/api/photos/albums", "albums")) {
+                is AppsResult.Ok -> prefs.allowedAlbums = albums.packages
+                AppsResult.AuthFailed -> prefs.authFailed = true
+                is AppsResult.Failed -> {}  // offline: keep the list we have
+            }
+        }
+        if (!prefs.authFailed) {
+            PhotoWorker.ensureWatching(context)
+            PhotoWorker.scanNow(context)  // the backup scan, in case a picture trigger was missed
             when (val check = UpdateClient(session).check(Installer.installedVersionCode(context))) {
                 is UpdateCheck.Available -> prefs.availableUpdate = check.info
                 UpdateCheck.UpToDate -> prefs.availableUpdate = null

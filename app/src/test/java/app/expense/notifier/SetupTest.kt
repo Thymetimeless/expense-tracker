@@ -27,6 +27,12 @@ class SetupTest {
     }
 
     @Test
+    fun photoAccessIsAskedForOnlyWhenAlbumsAreAllowedAndAccessIsMissing() {
+        assertEquals(setOf(Setup.Need.PHOTOS), Setup.needs(true, true, true, false, photosNeeded = true))
+        assertEquals(emptySet<Setup.Need>(), Setup.needs(true, true, true, false, photosNeeded = false))
+    }
+
+    @Test
     fun notificationIdsAreDistinct() {
         assertEquals(Setup.Need.entries.size, Setup.Need.entries.map { it.id }.toSet().size)
     }

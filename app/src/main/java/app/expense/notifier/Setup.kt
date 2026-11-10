@@ -19,13 +19,17 @@ object Setup {
         NOTIFICATION_ACCESS(10, "Turn on notification access", "Tap to allow Expense Notifier to read notifications from your bank apps."),
         BATTERY(11, "Allow background use", "Tap so Android does not stop forwarding notifications."),
         SIGN_IN(12, "Sign in again", "Tap to open the app and sign in."),
+        PHOTOS(15, "Allow access to photos", "Tap to let Expense Notifier look for payment slips in the albums you chose."),
         UPDATE(13, "App update available", "Tap to install the new version."),
         UPDATE_FAILED(14, "The update was not installed", "Tap to try again."),
     }
 
     /** Pure decision, unit tested: which needs are open for these facts. */
-    fun needs(accessOn: Boolean, batteryOk: Boolean, signedIn: Boolean, updateOffered: Boolean): Set<Need> = buildSet {
+    fun needs(
+        accessOn: Boolean, batteryOk: Boolean, signedIn: Boolean, updateOffered: Boolean, photosNeeded: Boolean = false,
+    ): Set<Need> = buildSet {
         if (!signedIn) add(Need.SIGN_IN)
+        if (photosNeeded) add(Need.PHOTOS)
         if (!accessOn) add(Need.NOTIFICATION_ACCESS)
         if (!batteryOk) add(Need.BATTERY)
         if (updateOffered) add(Need.UPDATE)
@@ -39,7 +43,7 @@ object Setup {
         val batteryOk = app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName)
         val signedIn = Auth.cookie() != null && !prefs.authFailed
         val offered = prefs.availableUpdate?.isNewerThan(Installer.installedVersionCode(app)) == true
-        val open = needs(enabled, batteryOk, signedIn, offered)
+        val open = needs(enabled, batteryOk, signedIn, offered, PhotoSync.needsPermission(app))
         val manager = app.getSystemService(NotificationManager::class.java)
         for (need in Need.entries) {
             if (need == Need.UPDATE_FAILED) continue  // posted by the installer, cleared by a new attempt
@@ -73,6 +77,7 @@ object Setup {
             Need.NOTIFICATION_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             Need.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
             Need.SIGN_IN -> Intent(context, WebActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            Need.PHOTOS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
             Need.UPDATE, Need.UPDATE_FAILED -> Intent(context, UpdateActivity::class.java)
         }
         return PendingIntent.getActivity(context, need.id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
