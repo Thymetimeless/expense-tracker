@@ -76,7 +76,7 @@ object Setup {
         val intent = when (need) {
             Need.NOTIFICATION_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             Need.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-            Need.SIGN_IN -> Intent(context, WebActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            Need.SIGN_IN -> Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             Need.PHOTOS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
             Need.UPDATE, Need.UPDATE_FAILED -> Intent(context, UpdateActivity::class.java)
         }

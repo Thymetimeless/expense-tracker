@@ -100,10 +100,16 @@ class WebActivity : Activity() {
         }
     }
 
+    /** The page to open: the `path` the caller asked for (only a path on this site), else the home page. */
+    private fun startPath(): String {
+        val path = intent.getStringExtra(EXTRA_PATH).orEmpty()
+        return if (path.startsWith("/") && !path.startsWith("//") && "\\" !in path) path else "/"
+    }
+
     private fun load() {
         errorPanel.visibility = View.GONE
         web.visibility = View.VISIBLE
-        web.loadUrl(BuildConfig.SERVER_URL)
+        web.loadUrl(BuildConfig.SERVER_URL.trimEnd('/') + startPath())
     }
 
     override fun onResume() {
@@ -205,8 +211,9 @@ class WebActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object {
-        const val REQ_FILE = 1
-        const val REQ_PHOTOS = 2
+    companion object {
+        const val EXTRA_PATH = "path"
+        private const val REQ_FILE = 1
+        private const val REQ_PHOTOS = 2
     }
 }

@@ -1,0 +1,194 @@
+package app.expense.notifier.ui
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import app.expense.notifier.WebActivity
+
+object Routes {
+    const val HOME = "home"
+    const val REVIEW = "review"
+    const val ADD = "add"
+    const val STATS = "stats"
+    const val MORE = "more"
+}
+
+/** Opens one of the tracker's web pages in the app's web view, for the pages that are not native yet. */
+fun openWebPage(context: Context, path: String) {
+    context.startActivity(Intent(context, WebActivity::class.java).putExtra(WebActivity.EXTRA_PATH, path))
+}
+
+@Composable
+fun AppShell(vm: AppViewModel, username: String) {
+    val nav = rememberNavController()
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    fun go(to: String) = nav.navigate(to) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    Scaffold(
+        containerColor = Tokens.Bg,
+        bottomBar = { BottomTabs(route, vm.pendingCount, ::go) },
+    ) { padding ->
+        NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding).fillMaxSize()) {
+            composable(Routes.HOME) { Coming("Home") }
+            composable(Routes.REVIEW) { Coming("Review") }
+            composable(Routes.ADD) { Coming("Add entry") }
+            composable(Routes.STATS) { Coming("Stats") }
+            composable(Routes.MORE) { MoreScreen(username, vm::signOut) }
+        }
+    }
+}
+
+@Composable
+private fun Coming(title: String) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(20.dp)) {
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+        Text("Native screen coming next.", color = Tokens.Muted, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** The same five tabs as the website: Home, Review, a round Add button in the middle, Stats, More. */
+@Composable
+private fun BottomTabs(current: String?, pending: Int, go: (String) -> Unit) {
+    Box(Modifier.fillMaxWidth().background(Tokens.Card)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Line))
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tab(Routes.HOME, "Home", Ic.Home, current, go)
+            Tab(Routes.REVIEW, "Review", Ic.Review, current, go, badge = pending)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.offset(y = (-14).dp).size(52.dp).clip(CircleShape).background(Tokens.Accent)
+                        .clickable(role = Role.Button, onClickLabel = "Add entry") { go(Routes.ADD) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon24(Ic.Add, Color.White) }
+            }
+            Tab(Routes.STATS, "Stats", Ic.Stats, current, go)
+            Tab(Routes.MORE, "More", Ic.More, current, go)
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Tab(
+    route: String, label: String, icon: Ic, current: String?, go: (String) -> Unit, badge: Int = 0,
+) {
+    val selected = current == route
+    val tint = if (selected) Tokens.Accent else Tokens.Muted
+    Column(
+        Modifier.weight(1f).heightIn(min = 52.dp).clickable(role = Role.Tab) { go(route) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box {
+            Icon24(icon, tint)
+            if (badge > 0) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp).heightIn(min = 18.dp).widthIn(min = 18.dp)
+                        .clip(CircleShape).background(Tokens.Warn).padding(horizontal = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(badge.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+        Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun MoreScreen(username: String, onSignOut: () -> Unit) {
+    val context = LocalContext.current
+    var confirm by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text("More", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Text, modifier = Modifier.padding(vertical = 8.dp))
+        Surface(shape = RoundedCornerShape(16.dp), color = Tokens.Card, border = BorderStroke(1.dp, Tokens.Line)) {
+            Column {
+                val rows = listOf(
+                    Triple(Ic.Entries, "All entries" to "Search and filter by month", "/entries"),
+                    Triple(Ic.Receipt, "Receipt photo" to "Read a receipt or payment slip", "/receipt"),
+                    Triple(Ic.Import, "Import a statement" to "CSV or Excel from your bank or card", "/import"),
+                    Triple(Ic.Recurring, "Recurring entries" to "Rent, subscriptions, salary", "/recurring"),
+                    Triple(Ic.Phone, "Phone notifications and photos" to "Apps and photo albums the phone sends", "/devices"),
+                    Triple(Ic.Categories, "Categories" to "Add, rename, move or hide", "/categories"),
+                )
+                rows.forEachIndexed { i, (icon, text, path) ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Line))
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { openWebPage(context, path) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(44.dp).background(Tokens.AccentSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                            Icon24(icon, Tokens.Accent)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(text.first, fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                            Text(text.second, fontSize = 13.sp, color = Tokens.Muted)
+                        }
+                        Icon24(Ic.Next, Tokens.Muted, 16.dp)
+                    }
+                }
+            }
+        }
+        TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp)) {
+            Text("Log out ($username)", color = Tokens.Out)
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Log out?") },
+            confirmButton = { Button(onClick = { confirm = false; onSignOut() }) { Text("Log out") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}

@@ -1,0 +1,46 @@
+package app.expense.notifier
+
+import app.expense.notifier.ui.Format
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FormatTest {
+    @Test
+    fun moneyHasThousandsSeparatorsAndTwoDecimals() {
+        assertEquals("0.00", Format.minor(0))
+        assertEquals("0.99", Format.minor(99))
+        assertEquals("12,345.67", Format.minor(1234567))
+        assertEquals("45,000.00", Format.minor(4500000))
+        assertEquals("-2.05", Format.minor(-205))
+    }
+
+    @Test
+    fun signedAmountsFollowTheDirection() {
+        assertEquals("-250.00", Format.signed("expense", 25000))
+        assertEquals("+1,200.00", Format.signed("income", 120000))
+    }
+
+    @Test
+    fun monthsAndDays() {
+        assertEquals("Nov 2026", Format.monthLabel("2026-11"))
+        assertEquals("Oct", Format.monthLabel("2026-10", short = true))
+        assertEquals("Today", Format.shortDay("2026-11-10", "2026-11-10"))
+        assertEquals("Nov 9", Format.shortDay("2026-11-09", "2026-11-10"))
+    }
+
+    @Test
+    fun namesGetACapitalFirstLetterOnly() {
+        assertEquals("Food", Format.capFirst("food"))
+        assertEquals("McDonald's", Format.capFirst("McDonald's"))
+        assertEquals("", Format.capFirst(null))
+    }
+
+    @Test
+    fun avatarLetterSkipsThaiLeadingVowelsAndMarks() {
+        assertEquals("C", Format.initial("cafe"))
+        assertEquals("ซ", Format.initial("เซเว่น"))
+        assertEquals("ฟ", Format.initial("ฟู่หยวน89"))
+        assertEquals("?", Format.initial(null))
+        assertEquals("?", Format.initial(""))
+    }
+}

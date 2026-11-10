@@ -5,7 +5,7 @@ import java.net.ServerSocket
 
 data class Reply(val status: Int, val body: ByteArray = ByteArray(0), val setCookie: String? = null)
 
-data class Seen(val method: String, val path: String, val cookie: String?, val contentType: String?, val body: String, val appHeader: String? = null)
+data class Seen(val method: String, val path: String, val cookie: String?, val contentType: String?, val body: String, val appHeader: String? = null, val headers: Map<String, String> = emptyMap())
 
 /** A tiny HTTP server on a plain socket (the JDK's own server is not visible to Android unit tests). */
 class MiniServer(private val handler: (Seen) -> Reply) {
@@ -23,10 +23,12 @@ class MiniServer(private val handler: (Seen) -> Reply) {
                     var contentType: String? = null
                     var appHeader: String? = null
                     var length = 0
+                    val headers = mutableMapOf<String, String>()
                     while (true) {
                         val line = input.readLine()
                         if (line.isNullOrEmpty()) break
                         val value = line.substringAfter(":").trim()
+                        headers[line.substringBefore(":").trim().lowercase()] = value
                         when {
                             line.startsWith("Cookie:", ignoreCase = true) -> cookie = value
                             line.startsWith("Content-Type:", ignoreCase = true) -> contentType = value
@@ -36,7 +38,7 @@ class MiniServer(private val handler: (Seen) -> Reply) {
                     }
                     val body = CharArray(length).also { input.read(it, 0, length) }.concatToString()
                     val parts = requestLine.split(" ")
-                    val seen = Seen(parts[0], parts[1], cookie, contentType, body, appHeader)
+                    val seen = Seen(parts[0], parts[1], cookie, contentType, body, appHeader, headers)
                     requests.add(seen)
                     val reply = handler(seen)
                     val cookieHeader = reply.setCookie?.let { "Set-Cookie: $it\r\n" } ?: ""

@@ -20,5 +20,15 @@ object Auth {
         manager.flush()
     }
 
+    /** Signing out: forget the session cookie (the web view shares the same store). */
+    fun clear() {
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        } catch (e: Exception) {
+            // no web view on this phone, so there is no stored cookie either
+        }
+    }
+
     fun session(): Session = Session(BuildConfig.SERVER_URL, ::cookie, ::remember, allowInsecure = BuildConfig.DEBUG)
 }

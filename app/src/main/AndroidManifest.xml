@@ -27,19 +27,26 @@
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light">
 
-        <!-- The only screen: the tracker's web pages inside the app. -->
+        <!-- The app: native screens. -->
         <activity
-            android:name=".WebActivity"
+            android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
-            android:theme="@style/WebTheme"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The tracker's web pages inside the app, for the pages that are not native yet (opened from More). -->
+        <activity
+            android:name=".WebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/WebTheme"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Target of the update notification. No screen of its own. -->
         <activity

@@ -25,11 +25,15 @@ class Session(
     /** A connection to [path] with the session cookie set, or null when nobody is signed in. */
     fun open(path: String): HttpURLConnection? {
         val sessionCookie = cookie() ?: return null
+        return openAnonymous(path).also { it.setRequestProperty("Cookie", sessionCookie) }
+    }
+
+    /** A connection to [path] without a cookie, for signing in. */
+    fun openAnonymous(path: String): HttpURLConnection {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.connectTimeout = timeoutMs
         connection.readTimeout = timeoutMs
         connection.instanceFollowRedirects = false
-        connection.setRequestProperty("Cookie", sessionCookie)
         return connection
     }
 

@@ -1,0 +1,45 @@
+package app.expense.notifier.ui
+
+import java.util.Locale
+
+/** How numbers, dates and names are shown. Pure, so it is unit tested. Matches the website's filters. */
+object Format {
+    private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+    /** Whole minor units (satang) as "12,345.67". */
+    fun minor(amount: Long): String {
+        val abs = kotlin.math.abs(amount)
+        val sign = if (amount < 0) "-" else ""
+        return sign + String.format(Locale.US, "%,d", abs / 100) + "." + (abs % 100).toString().padStart(2, '0')
+    }
+
+    /** "+1,200.00" for income and "-250.00" for expense, as the website's lists show amounts. */
+    fun signed(direction: String, amount: Long): String = (if (direction == "income") "+" else "-") + minor(amount)
+
+    /** "2026-11" as "Nov 2026", or just "Nov" when [short]. */
+    fun monthLabel(month: String, short: Boolean = false): String {
+        val name = MONTHS.getOrNull((month.substring(5, 7).toIntOrNull() ?: 0) - 1) ?: return month
+        return if (short) name else "$name ${month.substring(0, 4)}"
+    }
+
+    /** "Nov 9", or "Today" when [iso] is [today] (both YYYY-MM-DD). */
+    fun shortDay(iso: String, today: String): String {
+        if (iso == today) return "Today"
+        val month = MONTHS.getOrNull((iso.substring(5, 7).toIntOrNull() ?: 0) - 1) ?: return iso
+        return "$month ${iso.substring(8, 10).toInt()}"
+    }
+
+    /** First letter in capitals, the rest as it is: seeded lowercase and user-made category names then look alike. */
+    fun capFirst(text: String?): String = text?.replaceFirstChar { it.uppercase() }.orEmpty()
+
+    /** The letter for an avatar. A Thai leading vowel or a combining mark alone looks broken, so those are skipped. */
+    fun initial(text: String?): String {
+        for (ch in text.orEmpty()) {
+            if (ch in "เแโใไ") continue
+            val type = Character.getType(ch)
+            if (type == Character.NON_SPACING_MARK.toInt() || type == Character.COMBINING_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt()) continue
+            return ch.uppercase()
+        }
+        return "?"
+    }
+}
