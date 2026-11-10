@@ -90,11 +90,22 @@ fun <T> rememberLoader(vm: AppViewModel, key: Any?, block: ApiClient.() -> T): L
     return loader
 }
 
+/** A spinner that only appears if loading takes longer than 400 ms; a quicker load would flash a dot for one frame. */
+@Composable
+fun DelayedSpinner() {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(400)
+        show = true
+    }
+    Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { if (show) CircularProgressIndicator() }
+}
+
 /** Shows a spinner, an error with Try again, or [content] with the loaded value. */
 @Composable
 fun <T> LoadView(loader: Loader<T>, content: @Composable (T) -> Unit) {
     when (val s = loader.state) {
-        Load.Loading -> Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Load.Loading -> DelayedSpinner()
         is Load.Failed -> ErrorBox(s.message, onRetry = loader::reload)
         is Load.Ready -> content(s.value)
     }

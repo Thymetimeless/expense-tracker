@@ -87,7 +87,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
         loadError?.let { ErrorBox(it) }
         val d = draft
         if (d == null) {
-            if (loadError == null) Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+            if (loadError == null) DelayedSpinner()
             return@Column
         }
         error?.let { ErrorBox(it) }
