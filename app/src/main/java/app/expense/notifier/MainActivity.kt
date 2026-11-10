@@ -26,7 +26,7 @@ import app.expense.notifier.ui.ExpenseTheme
 import app.expense.notifier.ui.LoginScreen
 import app.expense.notifier.ui.Tokens
 
-/** The app: the native screens. Pages that are not native yet open in [WebActivity]. */
+/** The app: native screens for everything the tracker does. */
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 

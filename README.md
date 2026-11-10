@@ -1,15 +1,13 @@
 # Expense Notifier (Android)
 
-The tracker as an Android app. Opening it shows the tracker's own login page and then its web pages in the app's
-window, so every page works: entries, review, stats, import, recurring, receipt photos, categories. You sign in
-with your user name and password, like on the web. The app also forwards notifications from the apps you allow
-(`POST /api/notifications`, see the tracker's `docs/ANDROID.md`) and updates itself. No analytics, no other
-network calls.
+The tracker as a native Android app (Jetpack Compose). Every screen is native: Home, Entries, Add and Edit, Review,
+Stats, Categories, Recurring entries, Phone notifications and photos, Import a statement, Receipt photos and the mails
+that need details. You sign in with your user name and password. The app talks to the tracker's JSON API (`/api/...`,
+see the tracker's `app/api.py`). It also forwards notifications from the apps you allow (`POST /api/notifications`, see
+the tracker's `docs/ANDROID.md`), watches the photo albums you allow for payment slips, and updates itself. No
+analytics, no other network calls. The website stays for use on a computer.
 
-The screens are the website's, shown in a WebView, not rewritten as native screens. There is no settings screen
-and no token: anything the app needs from you arrives as an Android notification that opens the right place.
-
-- Kotlin, no UI libraries, one dependency (WorkManager for retries). Min Android 8 (API 26).
+- Kotlin, Jetpack Compose with Material 3, WorkManager for retries. Plain `HttpURLConnection` and `org.json`, no network library. Min Android 8 (API 26).
 - **Sign-in:** the web session cookie is the only credential. The background work (sending notifications,
   refreshing the allowed-apps list, checking for updates) reads that cookie from Android's cookie store and sends
   it as a `Cookie` header. The password is never stored on the phone. The server renews the cookie on every

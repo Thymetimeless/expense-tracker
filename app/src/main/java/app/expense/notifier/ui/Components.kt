@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -276,5 +279,22 @@ fun Donut(groups: List<CategoryGroup>, centre: String, modifier: Modifier = Modi
             }
         }
         Text(centre, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Tokens.Text, textAlign = TextAlign.Center)
+    }
+}
+
+/** A drop-down of [options] (value to label). Shows [text] as the chosen one. */
+@Composable
+fun <T> SelectField(label: String, text: String, options: List<Pair<T, String>>, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedTextField(
+            value = text, onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
+            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp)) },
+        )
+        Box(Modifier.matchParentSize().clickable { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onSelect(value) }) }
+        }
     }
 }

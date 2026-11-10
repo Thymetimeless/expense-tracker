@@ -1,8 +1,10 @@
 package app.expense.notifier.api
 
+import app.expense.notifier.Multipart
 import app.expense.notifier.Session
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 
 /** The server said no (or could not be reached). [status] is the HTTP status, 0 when there was no answer. */
 class ApiException(val status: Int, message: String) : Exception(message) {
@@ -50,6 +52,48 @@ class ApiClient(private val session: Session) {
 
     internal fun delete(path: String): JSONObject = call("DELETE", path, null)
 
+    /** Sends a file as multipart/form-data (the tracker reads it and answers after that, so the wait is long). */
+    internal fun upload(path: String, fields: Map<String, String>, filename: String, contentType: String, data: ByteArray): JSONObject {
+        for (attempt in 0..1) {
+            val connection = session.open(path) ?: throw ApiException(401, "Not signed in.")
+            connection.setRequestProperty("X-CSRF", csrf ?: fetchToken())
+            val boundary = "----expense" + UUID.randomUUID().toString().replace("-", "")
+            val body = Multipart.build(boundary, fields, "file", filename, contentType, data)
+            connection.readTimeout = maxOf(connection.readTimeout, 120_000)
+            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            connection.setFixedLengthStreamingMode(body.size)
+            try {
+                return exchangeRaw(connection, "POST", body)
+            } catch (e: ApiException) {
+                if (e.status == 403 && attempt == 0) {
+                    csrf = null
+                    continue
+                }
+                throw e
+            }
+        }
+        throw ApiException(403, "The server refused the request.")
+    }
+
+    /** A binary answer such as a receipt photo. */
+    internal fun getBytes(path: String): ByteArray {
+        val connection = session.open(path) ?: throw ApiException(401, "Not signed in.")
+        try {
+            connection.requestMethod = "GET"
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val text = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                throw ApiException(status, detail(status, text))
+            }
+            session.remember(connection)
+            return connection.inputStream.use { it.readBytes() }
+        } catch (e: IOException) {
+            throw ApiException(0, "Could not reach the server (${e.message ?: "no answer"}). Is Tailscale on?")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun call(method: String, path: String, body: JSONObject?): JSONObject {
         val writes = method != "GET"
         // A changed request needs the token from /api/me. When the server forgot ours (new session), fetch it once and retry.
@@ -78,13 +122,17 @@ class ApiClient(private val session: Session) {
     }
 
     private fun exchange(connection: java.net.HttpURLConnection, method: String, body: JSONObject?): JSONObject {
+        if (body != null) connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        return exchangeRaw(connection, method, body?.toString()?.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun exchangeRaw(connection: java.net.HttpURLConnection, method: String, body: ByteArray?): JSONObject {
         try {
             connection.requestMethod = method
             connection.setRequestProperty("Accept", "application/json")
             if (body != null) {
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                connection.outputStream.use { it.write(body) }
             }
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)

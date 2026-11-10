@@ -27,7 +27,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,10 +41,9 @@ import kotlinx.coroutines.launch
 
 /** Entries captured from mail, notifications, photos and imports, waiting for a yes or no. */
 @Composable
-fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit) {
+fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String) -> Unit) {
     val loader = rememberLoader(vm, Unit) { review() }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     var problem by remember { mutableStateOf<String?>(null) }
     var rejecting by remember { mutableStateOf<ReviewItem?>(null) }
     val today = remember { Format.today() }
@@ -127,8 +125,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit) {
                                     Text(d.subject ?: "(no subject)", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
                                     Text((d.senderDomain ?: "") + " · " + d.receivedAt.take(10), fontSize = 14.sp, color = Tokens.Muted)
                                 }
-                                // Completing a mail uses the website's form for now.
-                                AppButton("Complete", { openWebPage(context, "/inbox/${d.id}") }, kind = Kind.Outline, small = true)
+                                AppButton("Complete", { onComplete(d.id) }, kind = Kind.Outline, small = true)
                             }
                         }
                     }

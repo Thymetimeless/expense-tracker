@@ -41,13 +41,14 @@
             </intent-filter>
         </activity>
 
-        <!-- The tracker's web pages inside the app, for the pages that are not native yet (opened from More). -->
-        <activity
-            android:name=".WebActivity"
+        <!-- Hands the camera a private file to write a receipt photo to (cache/receipts), nothing else is shared. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
             android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
-            android:theme="@style/WebTheme"
-            android:windowSoftInputMode="adjustResize" />
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Target of the update notification. No screen of its own. -->
         <activity

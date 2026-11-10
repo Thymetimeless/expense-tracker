@@ -89,24 +89,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
         error?.let { ErrorBox(it) }
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                DirectionSwitch(d.direction) { draft = d.copy(direction = it, category = "") }
-                OutlinedTextField(
-                    value = d.amount, onValueChange = { draft = d.copy(amount = it) }, label = { Text("Amount (THB)") },
-                    placeholder = { Text("0.00", fontSize = 28.sp, fontWeight = FontWeight.Bold) },
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold),
-                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                DateField(d.occurredOn) { draft = d.copy(occurredOn = it) }
-                OutlinedTextField(
-                    value = d.counterparty, onValueChange = { draft = d.copy(counterparty = it) }, label = { Text("Payee / source (optional)") },
-                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-                )
-                CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { draft = d.copy(category = it) }
-                OutlinedTextField(
-                    value = d.note, onValueChange = { draft = d.copy(note = it) }, label = { Text("Note (optional)") },
-                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-                )
+                EntryFields(vm, d) { draft = it }
                 AppButton(
                     if (editing) "Save changes" else "Save",
                     onClick = {
@@ -191,16 +174,21 @@ fun DirectionSwitch(direction: String, onChange: (String) -> Unit) {
     }
 }
 
+/** A date field that opens the date picker. With [onClear] it is optional and shows a Clear button when filled. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateField(value: String, onChange: (String) -> Unit) {
+fun DateField(value: String, label: String = "Date", onClear: (() -> Unit)? = null, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedTextField(
-            value = value, onValueChange = {}, readOnly = true, label = { Text("Date") }, singleLine = true,
+            value = value, onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("None") },
         )
         Box(Modifier.matchParentSize().clickable { open = true })
+        if (onClear != null && value.isNotEmpty()) {
+            TextButton(onClick = onClear, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { Text("Clear") }
+        }
     }
     if (open) {
         val initial = runCatching { LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
@@ -244,5 +232,30 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
                 }
             }
         }
+    }
+}
+
+/** The fields of an entry: type switch, amount, date, payee, category and note. Used by Add/Edit, receipts and mails. */
+@Composable
+fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        DirectionSwitch(d.direction) { onChange(d.copy(direction = it, category = "")) }
+        OutlinedTextField(
+            value = d.amount, onValueChange = { onChange(d.copy(amount = it)) }, label = { Text("Amount (THB)") },
+            placeholder = { Text("0.00", fontSize = 28.sp, fontWeight = FontWeight.Bold) },
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold),
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+        DateField(d.occurredOn) { onChange(d.copy(occurredOn = it)) }
+        OutlinedTextField(
+            value = d.counterparty, onValueChange = { onChange(d.copy(counterparty = it)) }, label = { Text("Payee / source (optional)") },
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { onChange(d.copy(category = it)) }
+        OutlinedTextField(
+            value = d.note, onValueChange = { onChange(d.copy(note = it)) }, label = { Text("Note (optional)") },
+            minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

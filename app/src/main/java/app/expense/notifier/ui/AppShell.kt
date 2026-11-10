@@ -1,7 +1,5 @@
 package app.expense.notifier.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,7 +47,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import app.expense.notifier.WebActivity
+
+private val MORE_PAGES = listOf("entries", "categories", "recurring", "devices", "import", "receipt")
 
 object Routes {
     const val HOME = "home"
@@ -58,11 +56,6 @@ object Routes {
     const val ADD = "add"
     const val STATS = "stats"
     const val MORE = "more"
-}
-
-/** Opens one of the tracker's web pages in the app's web view, for the pages that are not native yet. */
-fun openWebPage(context: Context, path: String) {
-    context.startActivity(Intent(context, WebActivity::class.java).putExtra(WebActivity.EXTRA_PATH, path))
 }
 
 @Composable
@@ -88,7 +81,7 @@ fun AppShell(vm: AppViewModel, username: String) {
                     onReview = { go(Routes.REVIEW) },
                 )
             }
-            composable(Routes.REVIEW) { ReviewScreen(vm, onEdit = { nav.navigate("edit/$it") }) }
+            composable(Routes.REVIEW) { ReviewScreen(vm, onEdit = { nav.navigate("edit/$it") }, onComplete = { nav.navigate("inbox/$it") }) }
             composable(Routes.ADD) { EntryFormScreen(vm, null) { nav.popBackStack() } }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 EntryFormScreen(vm, entry.arguments?.getString("id")) { nav.popBackStack() }
@@ -100,7 +93,21 @@ fun AppShell(vm: AppViewModel, username: String) {
                 EntriesScreen(vm, entry.arguments?.getString("month"), onOpenEntry = { nav.navigate("edit/$it") }, onBack = { nav.popBackStack() })
             }
             composable(Routes.STATS) { StatsScreen(vm) }
-            composable(Routes.MORE) { MoreScreen(username, onEntries = { nav.navigate("entries") }, onSignOut = vm::signOut) }
+            composable(Routes.MORE) { MoreScreen(username, onOpen = { nav.navigate(it) }, onSignOut = vm::signOut) }
+            composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
+            composable("recurring") { RecurringScreen(vm) { nav.popBackStack() } }
+            composable("devices") { DevicesScreen(vm) { nav.popBackStack() } }
+            composable("import") { ImportScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("import/$it") }) }
+            composable("import/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                ImportDetailScreen(vm, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() }, onReview = { go(Routes.REVIEW) })
+            }
+            composable("receipt") { ReceiptScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("receipt/$it") }) }
+            composable("receipt/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                ReceiptReviewScreen(vm, entry.arguments?.getString("id").orEmpty(), onDone = { nav.popBackStack() }, onSaved = {})
+            }
+            composable("inbox/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                InboxScreen(vm, entry.arguments?.getString("id").orEmpty()) { nav.popBackStack() }
+            }
         }
     }
 }
@@ -133,7 +140,7 @@ private fun BottomTabs(current: String?, pending: Int, go: (String) -> Unit) {
 private fun androidx.compose.foundation.layout.RowScope.Tab(
     route: String, label: String, icon: Ic, current: String?, go: (String) -> Unit, badge: Int = 0,
 ) {
-    val selected = current == route
+    val selected = current == route || (route == Routes.MORE && current != null && MORE_PAGES.any { current.startsWith(it) })
     val tint = if (selected) Tokens.Accent else Tokens.Muted
     Column(
         Modifier.weight(1f).heightIn(min = 52.dp).clickable(role = Role.Tab) { go(route) },
@@ -155,25 +162,24 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(
 }
 
 @Composable
-private fun MoreScreen(username: String, onEntries: () -> Unit, onSignOut: () -> Unit) {
-    val context = LocalContext.current
+private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("More", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Text, modifier = Modifier.padding(vertical = 8.dp))
         Surface(shape = RoundedCornerShape(16.dp), color = Tokens.Card, border = BorderStroke(1.dp, Tokens.Line)) {
             Column {
                 val rows = listOf(
-                    Triple(Ic.Entries, "All entries" to "Search and filter by month", "/entries"),
-                    Triple(Ic.Receipt, "Receipt photo" to "Read a receipt or payment slip", "/receipt"),
-                    Triple(Ic.Import, "Import a statement" to "CSV or Excel from your bank or card", "/import"),
-                    Triple(Ic.Recurring, "Recurring entries" to "Rent, subscriptions, salary", "/recurring"),
-                    Triple(Ic.Phone, "Phone notifications and photos" to "Apps and photo albums the phone sends", "/devices"),
-                    Triple(Ic.Categories, "Categories" to "Add, rename, move or hide", "/categories"),
+                    Triple(Ic.Entries, "All entries" to "Search and filter by month", "entries"),
+                    Triple(Ic.Receipt, "Receipt photo" to "Read a receipt or payment slip", "receipt"),
+                    Triple(Ic.Import, "Import a statement" to "CSV or Excel from your bank or card", "import"),
+                    Triple(Ic.Recurring, "Recurring entries" to "Rent, subscriptions, salary", "recurring"),
+                    Triple(Ic.Phone, "Phone notifications and photos" to "Apps and photo albums the phone sends", "devices"),
+                    Triple(Ic.Categories, "Categories" to "Add, rename, move or hide", "categories"),
                 )
                 rows.forEachIndexed { i, (icon, text, path) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Line))
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { if (path == "/entries") onEntries() else openWebPage(context, path) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onOpen(path) }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
