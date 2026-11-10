@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -114,6 +118,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth(), enabled = !busy && d.amount.isNotBlank(),
                 )
+                if (d.amount.isBlank()) Text("Enter an amount to save.", fontSize = 13.sp, color = Tokens.Muted)
                 AppButton("Cancel", onDone, Modifier.fillMaxWidth(), kind = Kind.Ghost)
             }
         }
@@ -146,7 +151,8 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
 @Composable
 fun ScreenHeader(title: String, onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Back", onClick = onBack).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+        // The arrow is drawn 10 dp to the left of its 44 dp touch area, so it lines up with the page margin.
+        Box(Modifier.size(44.dp).offset(x = (-16).dp).clickable(role = Role.Button, onClickLabel = "Back", onClick = onBack), contentAlignment = Alignment.Center) {
             Icon24(Ic.Back, Tokens.Text)
         }
         ScreenTitle(title)
@@ -156,22 +162,7 @@ fun ScreenHeader(title: String, onBack: () -> Unit) {
 /** Expense / Income switch: the chosen side is lifted and coloured red or green, like the website's. */
 @Composable
 fun DirectionSwitch(direction: String, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Tokens.Soft, RoundedCornerShape(12.dp)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        listOf("expense" to "Expense", "income" to "Income").forEach { (value, label) ->
-            val selected = direction == value
-            Box(
-                Modifier.weight(1f).heightIn(min = 44.dp)
-                    .background(if (selected) Tokens.Card else Tokens.Soft, RoundedCornerShape(10.dp))
-                    .clickable(role = Role.RadioButton) { onChange(value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label, fontWeight = FontWeight.Medium,
-                    color = if (!selected) Tokens.Muted else if (value == "income") Tokens.In else Tokens.Out,
-                )
-            }
-        }
-    }
+    Segmented(listOf("expense" to "Expense", "income" to "Income"), direction, colorOf = { if (it == "income") Tokens.In else Tokens.Out }, onSelect = onChange)
 }
 
 /** A date field that opens the date picker. With [onClear] it is optional and shows a Clear button when filled. */
@@ -179,15 +170,17 @@ fun DirectionSwitch(direction: String, onChange: (String) -> Unit) {
 @Composable
 fun DateField(value: String, label: String = "Date", onClear: (() -> Unit)? = null, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        OutlinedTextField(
-            value = value, onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
-            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("None") },
-        )
-        Box(Modifier.matchParentSize().clickable { open = true })
-        if (onClear != null && value.isNotEmpty()) {
-            TextButton(onClick = onClear, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { Text("Clear") }
+    Labeled(label) {
+        Box {
+            OutlinedTextField(
+                value = if (value.isEmpty()) "" else Format.longDate(value), onValueChange = {}, readOnly = true, singleLine = true,
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("None") },
+            )
+            Box(Modifier.matchParentSize().clickable { open = true })
+            if (onClear != null && value.isNotEmpty()) {
+                TextButton(onClick = onClear, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { Text("Clear") }
+            }
         }
     }
     if (open) {
@@ -212,12 +205,12 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
     val loader = rememberLoader(vm, value) { categories(value) }
     var open by remember { mutableStateOf(false) }
     val groups: List<CategoryNode> = (loader.state as? Load.Ready)?.value.orEmpty().filter { direction == null || it.direction == direction }
-    Box {
+    Labeled(label) { Box {
         OutlinedTextField(
             value = if (value.isEmpty()) (if (allowAny) "Any category" else "No category") else Format.capFirst(value),
-            onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
+            onValueChange = {}, readOnly = true, singleLine = true,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-            trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp)) },
+            trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp).rotate(90f)) },
         )
         Box(Modifier.matchParentSize().clickable { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -232,7 +225,7 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
                 }
             }
         }
-    }
+    } }
 }
 
 /** The fields of an entry: type switch, amount, date, payee, category and note. Used by Add/Edit, receipts and mails. */
@@ -240,22 +233,28 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
 fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         DirectionSwitch(d.direction) { onChange(d.copy(direction = it, category = "")) }
-        OutlinedTextField(
-            value = d.amount, onValueChange = { onChange(d.copy(amount = it)) }, label = { Text("Amount (THB)") },
-            placeholder = { Text("0.00", fontSize = 28.sp, fontWeight = FontWeight.Bold) },
-            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold),
-            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        )
+        Labeled("Amount (THB)") {
+            OutlinedTextField(
+                value = d.amount, onValueChange = { onChange(d.copy(amount = it)) },
+                placeholder = { Text("0.00", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8)) },
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold),
+                singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+        }
         DateField(d.occurredOn) { onChange(d.copy(occurredOn = it)) }
-        OutlinedTextField(
-            value = d.counterparty, onValueChange = { onChange(d.copy(counterparty = it)) }, label = { Text("Payee / source (optional)") },
-            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-        )
+        Labeled("Payee / source (optional)") {
+            OutlinedTextField(
+                value = d.counterparty, onValueChange = { onChange(d.copy(counterparty = it)) },
+                singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            )
+        }
         CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { onChange(d.copy(category = it)) }
-        OutlinedTextField(
-            value = d.note, onValueChange = { onChange(d.copy(note = it)) }, label = { Text("Note (optional)") },
-            minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-        )
+        Labeled("Note (optional)") {
+            OutlinedTextField(
+                value = d.note, onValueChange = { onChange(d.copy(note = it)) },
+                minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

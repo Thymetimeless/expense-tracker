@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -132,7 +134,7 @@ fun Badge(text: String, bg: Color = Tokens.Soft, fg: Color = Tokens.Muted) {
     )
 }
 
-enum class Kind { Primary, Outline, Ghost, Danger }
+enum class Kind { Primary, Outline, Ghost, Danger, DangerOutline }
 
 @Composable
 fun AppButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: Kind = Kind.Primary, enabled: Boolean = true, small: Boolean = false) {
@@ -141,11 +143,17 @@ fun AppButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
     val padding = if (small) PaddingValues(horizontal = 12.dp) else ButtonDefaults.ContentPadding
     val mod = modifier.heightIn(min = min)
     when (kind) {
-        Kind.Primary -> Button(onClick, mod, enabled, shape = shape, contentPadding = padding) { Text(text, fontWeight = FontWeight.Medium) }
+        Kind.Primary -> Button(
+            onClick, mod, enabled, shape = shape, contentPadding = padding,
+            colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFFCBD5E1), disabledContentColor = Tokens.Muted),
+        ) { Text(text, fontWeight = FontWeight.Medium) }
         Kind.Outline -> OutlinedButton(onClick, mod, enabled, shape = shape, contentPadding = padding, border = BorderStroke(1.dp, Tokens.Accent)) {
             Text(text, color = Tokens.Accent, fontWeight = FontWeight.Medium)
         }
         Kind.Ghost -> TextButton(onClick, mod, enabled, shape = shape, contentPadding = padding) { Text(text, color = Tokens.Muted, fontWeight = FontWeight.Medium) }
+        Kind.DangerOutline -> OutlinedButton(onClick, mod, enabled, shape = shape, contentPadding = padding, border = BorderStroke(1.dp, Tokens.Out)) {
+            Text(text, color = Tokens.Out, fontWeight = FontWeight.Medium)
+        }
         Kind.Danger -> TextButton(onClick, mod, enabled, shape = shape, contentPadding = padding) { Text(text, color = Tokens.Out, fontWeight = FontWeight.Medium) }
     }
 }
@@ -172,6 +180,58 @@ fun MonthNav(title: String, prev: String, next: String?, onPrev: () -> Unit, onN
     }
 }
 
+/** A caption above a field, so every form labels its fields the same way (a floating label only moves once the field is filled). */
+@Composable
+fun Labeled(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Tokens.Text)
+        content()
+    }
+}
+
+/** A row of equal choices in one grey track; the chosen one is lifted. Used for Expense/Income and for the Stats period. */
+@Composable
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, colorOf: (T) -> Color = { Tokens.Accent }, onSelect: (T) -> Unit) {
+    Row(modifier.fillMaxWidth().background(Tokens.Soft, RoundedCornerShape(12.dp)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            Box(
+                Modifier.weight(1f).heightIn(min = 44.dp).background(if (on) Tokens.Card else Tokens.Soft, RoundedCornerShape(10.dp))
+                    .clickable(role = Role.RadioButton) { onSelect(value) },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, fontWeight = FontWeight.Medium, color = if (on) colorOf(value) else Tokens.Muted) }
+        }
+    }
+}
+
+/** A long explanation folded to two lines; tapping opens it. Keeps pages from starting with a wall of grey text. */
+@Composable
+fun HelpText(text: String, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().clickable { open = !open }) {
+        Text(text, fontSize = 14.sp, color = Tokens.Muted, maxLines = if (open) Int.MAX_VALUE else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(if (open) "Show less" else "Show more", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Tokens.Accent, modifier = Modifier.heightIn(min = 32.dp).padding(top = 6.dp))
+    }
+}
+
+/** Says once that every amount is in baht (the lists show bare numbers). */
+@Composable
+fun CurrencyNote() {
+    Text("Amounts in THB", fontSize = 12.sp, color = Tokens.Muted)
+}
+
+/** Asks before something that touches many entries at once. */
+@Composable
+fun ConfirmAllDialog(count: Int, onYes: () -> Unit, onNo: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNo,
+        title = { Text("Confirm $count ${if (count == 1) "entry" else "entries"}?") },
+        text = { Text("They will count in your totals. You can still edit or delete them later.") },
+        confirmButton = { Button(onClick = onYes) { Text("Confirm all") } },
+        dismissButton = { TextButton(onClick = onNo) { Text("Cancel") } },
+    )
+}
+
 @Composable
 fun ScreenTitle(text: String) {
     Text(text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Text, modifier = Modifier.padding(vertical = 8.dp))
@@ -186,7 +246,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 fun Kpi(label: String, value: String, note: String, valueColor: Color, modifier: Modifier = Modifier, noteColor: Color = Tokens.Muted, compact: Boolean = false) {
     Panel(modifier, padding = 14) {
         Column {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Tokens.Muted, letterSpacing = 0.4.sp)
+            Text(label.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Tokens.Muted, letterSpacing = 0.4.sp)
             Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = valueColor)
             if (note.isNotEmpty() || !compact) Text(note, fontSize = 12.sp, color = noteColor)
         }
@@ -214,10 +274,15 @@ fun EntryRow(
                 Text(Format.initial(e.counterparty), color = Tokens.Muted, fontWeight = FontWeight.SemiBold)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    e.counterparty ?: "(no payee)", fontWeight = if (e.counterparty == null) FontWeight.Medium else FontWeight.SemiBold,
-                    color = if (e.counterparty == null) Tokens.Muted else Tokens.Text,
-                )
+                // The amount sits beside the payee, so the date and badges below get the full width and stay on one line.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        e.counterparty ?: "(no payee)", Modifier.weight(1f),
+                        fontWeight = if (e.counterparty == null) FontWeight.Medium else FontWeight.SemiBold,
+                        color = if (e.counterparty == null) Tokens.Muted else Tokens.Text,
+                    )
+                    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+                }
                 val line = listOfNotNull(
                     if (showDate) Format.shortDay(e.occurredOn, today) else null,
                     e.category?.let { Format.capFirst(it) },
@@ -231,10 +296,6 @@ fun EntryRow(
                 }
                 if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
             }
-            Text(
-                Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold,
-                color = if (e.income) Tokens.In else Tokens.Out,
-            )
         }
         if (e.pending) {
             Row(Modifier.fillMaxWidth().padding(start = 52.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,7 +339,10 @@ fun Donut(groups: List<CategoryGroup>, centre: String, modifier: Modifier = Modi
                 }
             }
         }
-        Text(centre, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Tokens.Text, textAlign = TextAlign.Center)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Total", fontSize = 11.sp, color = Tokens.Muted)
+            Text(centre, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Tokens.Text, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -286,15 +350,17 @@ fun Donut(groups: List<CategoryGroup>, centre: String, modifier: Modifier = Modi
 @Composable
 fun <T> SelectField(label: String, text: String, options: List<Pair<T, String>>, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedTextField(
-            value = text, onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
-            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-            trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp)) },
-        )
-        Box(Modifier.matchParentSize().clickable { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { (value, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onSelect(value) }) }
+    Labeled(label, modifier) {
+        Box {
+            OutlinedTextField(
+                value = text, onValueChange = {}, readOnly = true, singleLine = true,
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp).rotate(90f)) },
+            )
+            Box(Modifier.matchParentSize().clickable { open = true })
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (value, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onSelect(value) }) }
+            }
         }
     }
 }

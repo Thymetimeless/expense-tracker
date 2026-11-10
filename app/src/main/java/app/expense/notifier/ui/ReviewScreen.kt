@@ -46,6 +46,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
     val scope = rememberCoroutineScope()
     var problem by remember { mutableStateOf<String?>(null) }
     var rejecting by remember { mutableStateOf<ReviewItem?>(null) }
+    var askAll by remember { mutableStateOf(0) }
     val today = remember { Format.today() }
 
     fun act(block: suspend () -> Unit) = scope.launch {
@@ -68,8 +69,8 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
             if (q.pending.isEmpty() && q.details.isEmpty()) Text("Nothing is waiting for your check.", color = Tokens.Muted)
             if (q.pending.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Waiting for confirmation (${q.pending.size})", Modifier.weight(1f))
-                    if (q.confirmableCount > 0) AppButton("Confirm all ${q.confirmableCount}", { act { vm.call { confirmAll() } } }, kind = Kind.Outline, small = true)
+                    SectionTitle("To confirm (${q.pending.size})", Modifier.weight(1f))
+                    if (q.confirmableCount > 0) AppButton("Confirm all ${q.confirmableCount}", { askAll = q.confirmableCount }, kind = Kind.Outline, small = true)
                 }
             }
             q.pending.forEach { item ->
@@ -82,8 +83,9 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(e.counterparty ?: item.srcDomain ?: "(no payee)", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-                                val line = listOfNotNull(Format.shortDay(e.occurredOn, today), item.srcSubject, item.txnRef?.let { "ref $it" }).joinToString(" · ")
+                                val line = listOfNotNull(Format.shortDay(e.occurredOn, today), item.srcSubject).joinToString(" · ")
                                 Text(line, fontSize = 14.sp, color = Tokens.Muted)
+                                item.txnRef?.let { Text("Ref $it", fontSize = 13.sp, color = Tokens.Muted) }
                                 if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
                                 e.category?.let { Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted) }
                                 e.source?.let { Row { Badge(it, Tokens.AccentSoft, Tokens.Accent) } }
@@ -103,10 +105,11 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AppButton("Confirm", { act { vm.call { confirm(e.id) } } }, Modifier.weight(1f))
-                            AppButton("Edit", { onEdit(e.id) }, kind = Kind.Outline)
-                            AppButton("Reject", { rejecting = item }, kind = Kind.Danger)
+                        // Same indent as the buttons on Home: they line up under the payee, not under the avatar.
+                        Row(Modifier.padding(start = 52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AppButton("Confirm", { act { vm.call { confirm(e.id) } } }, Modifier.weight(1f), small = true)
+                            AppButton("Edit", { onEdit(e.id) }, kind = Kind.Outline, small = true)
+                            AppButton("Reject", { rejecting = item }, kind = Kind.DangerOutline, small = true)
                         }
                     }
                 }
@@ -133,6 +136,8 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
             }
         }
     }
+
+    if (askAll > 0) ConfirmAllDialog(askAll, onYes = { askAll = 0; act { vm.call { confirmAll() } } }, onNo = { askAll = 0 })
 
     rejecting?.let { item ->
         AlertDialog(

@@ -47,30 +47,26 @@ fun StatsScreen(vm: AppViewModel) {
                 if (s.span == 1) Format.monthLabel(s.month) else Format.monthLabel(s.rangeStart) + " to " + Format.monthLabel(s.month),
                 s.prevMonth, s.nextMonth, { month = s.prevMonth }, { s.nextMonth?.let { month = it } },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1 to "Month", 3 to "3 months", 12 to "12 months").forEach { (n, label) ->
-                    AppButton(label, { span = n }, kind = if (span == n) Kind.Primary else Kind.Outline, small = true)
-                }
-            }
+            Text("Amounts in THB. Only confirmed entries are counted.", fontSize = 12.sp, color = Tokens.Muted)
+            Segmented(listOf(1 to "Month", 3 to "3 months", 12 to "12 months"), span) { span = it }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Kpi("Income", Format.minor(s.income), "", Tokens.In, Modifier.weight(1f), compact = true)
                 Kpi("Expense", Format.minor(s.expense), "", Tokens.Out, Modifier.weight(1f), compact = true)
             }
-            Kpi("Net", Format.minor(s.net), "", Tokens.Text, compact = true)
-            Text("Only confirmed entries are counted.", fontSize = 14.sp, color = Tokens.Muted)
+            Kpi("Net", Format.minor(s.net), if (s.income > 0) "${s.net * 100 / s.income}% of income kept" else "No income yet", Tokens.Text)
 
             BreakdownPanel("Expenses by category", s.expenseBreakdown)
             BreakdownPanel("Income by category", s.incomeBreakdown)
 
             Panel {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionTitle("Top payees")
                     if (s.payees.isEmpty()) Text("No expenses with a payee in this period.", color = Tokens.Muted)
                     s.payees.forEachIndexed { i, p ->
                         if (i > 0) Divider1()
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(p.name, Modifier.weight(1f), color = Tokens.Text)
-                            Text("${p.count}×", fontSize = 14.sp, color = Tokens.Muted)
+                            Text("${p.count}×", Modifier.width(40.dp), fontSize = 14.sp, color = Tokens.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             Text(Format.minor(p.total), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
                         }
                     }
@@ -114,8 +110,8 @@ private fun BreakdownPanel(title: String, data: Breakdown) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(Modifier.size(12.dp).background(parseColor(g.color), RoundedCornerShape(3.dp)))
                             Text(Format.capFirst(g.name), Modifier.weight(1f), color = Tokens.Text)
-                            Text(String.format(java.util.Locale.US, "%.1f%%", g.pct), fontSize = 14.sp, color = Tokens.Muted)
-                            Text(Format.minor(g.total), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                            Text(String.format(java.util.Locale.US, "%.1f%%", g.pct), Modifier.width(56.dp), fontSize = 14.sp, color = Tokens.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                            Text(Format.minor(g.total), Modifier.width(96.dp), fontWeight = FontWeight.SemiBold, color = Tokens.Text, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                         }
                         g.children.forEach { c ->
                             Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {

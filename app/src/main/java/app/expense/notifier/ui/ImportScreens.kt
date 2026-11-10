@@ -1,5 +1,6 @@
 package app.expense.notifier.ui
 
+import androidx.compose.foundation.layout.heightIn
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -98,12 +99,14 @@ fun ImportScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit)
         problem?.let { ErrorBox(it) }
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Bank or card statement (.csv, .xlsx or .pdf, up to 5 MB)", fontWeight = FontWeight.Medium, color = Tokens.Text)
-                OutlinedTextField(
-                    value = password, onValueChange = { password = it }, label = { Text("PDF password (only for a PDF)") },
-                    placeholder = { Text("Leave empty for CSV and Excel") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-                )
+                Text("Choose a bank or card statement: .csv, .xlsx or .pdf, up to 5 MB.", fontSize = 14.sp, color = Tokens.Muted)
+                Labeled("PDF password (only for a PDF)") {
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it },
+                        placeholder = { Text("Leave empty for CSV and Excel") }, singleLine = true, shape = RoundedCornerShape(12.dp),
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (busy) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.padding(4.dp), strokeWidth = 2.dp)
@@ -118,7 +121,7 @@ fun ImportScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit)
                         "Neither the file nor the password is kept."
                     else "How it works",
                     fontSize = 14.sp, color = if (how) Tokens.Muted else Tokens.Accent, fontWeight = if (how) FontWeight.Normal else FontWeight.Medium,
-                    modifier = Modifier.clickable { how = !how }.padding(vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 44.dp).clickable { how = !how }.padding(vertical = 12.dp),
                 )
             }
         }

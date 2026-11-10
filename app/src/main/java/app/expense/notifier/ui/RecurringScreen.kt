@@ -67,14 +67,20 @@ fun RecurringScreen(vm: AppViewModel, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ScreenHeader("Recurring entries", onBack)
-        Text(
+        HelpText(
             "A rule creates an entry on each due date, for things like rent, subscriptions or salary. New entries wait in Review unless you tick \"Confirm automatically\". " +
                 "Dates that fall on a day a month does not have (the 31st) use the last day of that month.",
-            fontSize = 14.sp, color = Tokens.Muted,
         )
         problem?.let { ErrorBox(it) }
         LoadView(loader) { data ->
-            if (data.rules.isEmpty()) Text("No rules yet.", color = Tokens.Muted)
+            if (data.rules.isEmpty()) {
+                Panel {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("No rules yet", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                        Text("Add one below: rent, a subscription or salary.", fontSize = 14.sp, color = Tokens.Muted)
+                    }
+                }
+            }
             data.rules.forEach { r ->
                 Panel {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -125,28 +131,35 @@ private fun AddRule(vm: AppViewModel, today: String, onSave: (RuleDraft, () -> U
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SectionTitle("Add a rule")
             DirectionSwitch(d.direction) { d = d.copy(direction = it, category = "") }
-            OutlinedTextField(
-                value = d.amount, onValueChange = { d = d.copy(amount = it) }, label = { Text("Amount (THB)") }, singleLine = true,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
-            OutlinedTextField(
-                value = d.counterparty, onValueChange = { d = d.copy(counterparty = it) }, label = { Text("Payee / source (optional)") }, singleLine = true,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-            )
+            Labeled("Amount (THB)") {
+                OutlinedTextField(
+                    value = d.amount, onValueChange = { d = d.copy(amount = it) }, placeholder = { Text("0.00") }, singleLine = true,
+                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+            Labeled("Payee / source (optional)") {
+                OutlinedTextField(
+                    value = d.counterparty, onValueChange = { d = d.copy(counterparty = it) }, singleLine = true,
+                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                )
+            }
             CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { d = d.copy(category = it) }
             SelectField("Repeats", Format.capFirst(d.frequency), listOf("weekly", "monthly", "yearly").map { it to Format.capFirst(it) }) { d = d.copy(frequency = it) }
             DateField(d.startDate, label = "First date") { d = d.copy(startDate = it) }
             DateField(d.endDate, label = "Last date (optional)", onClear = { d = d.copy(endDate = "") }) { d = d.copy(endDate = it) }
-            OutlinedTextField(
-                value = d.note, onValueChange = { d = d.copy(note = it) }, label = { Text("Note (optional)") }, minLines = 2, maxLines = 4,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-            )
+            Labeled("Note (optional)") {
+                OutlinedTextField(
+                    value = d.note, onValueChange = { d = d.copy(note = it) }, minLines = 2, maxLines = 4,
+                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = d.autoConfirm, onCheckedChange = { d = d.copy(autoConfirm = it) })
                 Text("Confirm automatically (skip Review)", color = Tokens.Text)
             }
             AppButton("Save rule", { onSave(d) { d = RuleDraft(startDate = today) } }, Modifier.fillMaxWidth(), enabled = d.amount.isNotBlank())
+            if (d.amount.isBlank()) Text("Enter an amount to save.", fontSize = 13.sp, color = Tokens.Muted)
         }
     }
 }

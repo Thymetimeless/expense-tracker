@@ -1,5 +1,6 @@
 package app.expense.notifier.ui
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,20 +65,18 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ScreenHeader("Categories", onBack)
-        Text(
-            "Two levels: a main category and its sub categories. Hiding a category keeps old entries as they are and only removes it from the pickers.",
-            fontSize = 14.sp, color = Tokens.Muted,
-        )
+        HelpText("Two levels: a main category and its sub categories. Hiding a category keeps old entries as they are and only removes it from the pickers.")
         problem?.let { ErrorBox(it) }
         LoadView(loader) { groups ->
             listOf("expense", "income").forEach { direction ->
                 val mine = groups.filter { it.direction == direction }
                 Panel {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SectionTitle(Format.capFirst(direction))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        SectionTitle(Format.capFirst(direction), Modifier.padding(bottom = 8.dp))
                         mine.forEach { g ->
                             CategoryRow(g, main = true, open = openId == g.id, mains = mine, onToggle = { openId = if (openId == g.id) null else g.id }, ::act, vm) { deleting = it }
-                            g.children.forEach { c ->
+                            g.children.forEachIndexed { i, c ->
+                                if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 20.dp).height(1.dp).background(Tokens.Line))
                                 CategoryRow(c, main = false, open = openId == c.id, mains = mine, onToggle = { openId = if (openId == c.id) null else c.id }, ::act, vm) { deleting = it }
                             }
                         }
@@ -113,22 +112,19 @@ private fun CategoryRow(
     var name by remember(c.id, c.name) { mutableStateOf(c.name) }
     Column(Modifier.fillMaxWidth().padding(start = if (main) 0.dp else 20.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .background(if (main) Tokens.Soft else Tokens.Card, RoundedCornerShape(10.dp))
                 .clickable(onClick = onToggle).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                Text(
-                    Format.capFirst(c.name), fontWeight = if (main) FontWeight.Bold else FontWeight.Normal,
-                    color = if (c.hidden) Tokens.Muted else Tokens.Text,
-                )
-                Text(
-                    "${c.count} ${if (c.count == 1) "entry" else "entries"}" + if (c.hidden) " · hidden" else "",
-                    fontSize = 13.sp, color = Tokens.Muted,
-                )
-            }
-            Text(if (open) "Close" else "Edit", color = Tokens.Muted, fontSize = 14.sp)
+            // Name, a short count (only when there is one) and Edit share one line, so rows stay low.
+            Text(
+                Format.capFirst(c.name), Modifier.weight(1f).padding(vertical = 6.dp), fontWeight = if (main) FontWeight.Bold else FontWeight.Normal,
+                color = if (c.hidden) Tokens.Muted else Tokens.Text,
+            )
+            val meta = listOfNotNull(if (c.count > 0) "${c.count} ${if (c.count == 1) "entry" else "entries"}" else null, if (c.hidden) "hidden" else null).joinToString(" · ")
+            if (meta.isNotEmpty()) Text(meta, fontSize = 13.sp, color = Tokens.Muted, modifier = Modifier.padding(end = 12.dp))
+            Text(if (open) "Close" else "Edit", color = Tokens.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
         if (open) {
             Column(Modifier.padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -160,7 +156,7 @@ private fun AddCategory(groups: List<CategoryAdminNode>, act: (suspend () -> Uni
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionTitle("Add a category")
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+            Labeled("Name") { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) }
             SelectField(
                 "Main category", parent?.let { "${Format.capFirst(it.name)} (${it.direction})" } ?: "None (this is a main category)",
                 listOf<Pair<CategoryAdminNode?, String>>(null to "None (this is a main category)") + groups.map { it to "${Format.capFirst(it.name)} (${it.direction})" },

@@ -2,10 +2,14 @@ package app.expense.notifier.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,19 +62,25 @@ object Routes {
     const val MORE = "more"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppShell(vm: AppViewModel, username: String) {
     val nav = rememberNavController()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     fun go(to: String) = nav.navigate(to) {
-        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        popUpTo(nav.graph.findStartDestination().id) { saveState = to != Routes.MORE }
         launchSingleTop = true
-        restoreState = true
+        restoreState = to != Routes.MORE
     }
 
+    // The screens pad themselves for the status bar and the keyboard, so the Scaffold adds no system insets (it
+    // used to, which doubled the gap at the top). The tab bar is hidden while the keyboard is open: it would
+    // leave an empty band between the form and the keys.
+    val keyboardOpen = WindowInsets.isImeVisible
     Scaffold(
         containerColor = Tokens.Bg,
-        bottomBar = { BottomTabs(route, vm.pendingCount, ::go) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = { if (!keyboardOpen) BottomTabs(route, vm.pendingCount, ::go) },
     ) { padding ->
         NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding).fillMaxSize()) {
             composable(Routes.HOME) {
@@ -101,7 +111,9 @@ fun AppShell(vm: AppViewModel, username: String) {
             composable("import/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 ImportDetailScreen(vm, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() }, onReview = { go(Routes.REVIEW) })
             }
-            composable("receipt") { ReceiptScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("receipt/$it") }) }
+            composable("receipt") {
+                ReceiptScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("receipt/$it") }, onAdd = { go(Routes.ADD) }, onImport = { nav.navigate("import") })
+            }
             composable("receipt/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 ReceiptReviewScreen(vm, entry.arguments?.getString("id").orEmpty(), onDone = { nav.popBackStack() }, onSaved = {})
             }
@@ -123,12 +135,19 @@ private fun BottomTabs(current: String?, pending: Int, go: (String) -> Unit) {
         ) {
             Tab(Routes.HOME, "Home", Ic.Home, current, go)
             Tab(Routes.REVIEW, "Review", Ic.Review, current, go, badge = pending)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            val adding = current == Routes.ADD
+            Column(
+                Modifier.weight(1f).heightIn(min = 52.dp).clickable(role = Role.Tab, onClickLabel = "Add entry") { go(Routes.ADD) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Box(
-                    Modifier.offset(y = (-14).dp).size(52.dp).clip(CircleShape).background(Tokens.Accent)
-                        .clickable(role = Role.Button, onClickLabel = "Add entry") { go(Routes.ADD) },
+                    Modifier.size(32.dp).clip(CircleShape).background(Tokens.Accent).then(
+                        if (adding) Modifier.border(3.dp, Tokens.AccentSoft, CircleShape) else Modifier,
+                    ),
                     contentAlignment = Alignment.Center,
-                ) { Icon24(Ic.Add, Color.White) }
+                ) { Icon24(Ic.Add, Color.White, 20.dp) }
+                Text("Add", color = if (adding) Tokens.Accent else Tokens.Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
             Tab(Routes.STATS, "Stats", Ic.Stats, current, go)
             Tab(Routes.MORE, "More", Ic.More, current, go)
@@ -147,16 +166,16 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box {
+        Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) { Box {
             Icon24(icon, tint)
             if (badge > 0) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp).heightIn(min = 18.dp).widthIn(min = 18.dp)
-                        .clip(CircleShape).background(Tokens.Warn).padding(horizontal = 5.dp),
+                    Modifier.align(Alignment.TopEnd).offset(x = 14.dp, y = (-8).dp).heightIn(min = 18.dp).widthIn(min = 18.dp)
+                        .clip(CircleShape).background(Tokens.Out).padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(badge.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
-        }
+        } }
         Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
@@ -171,13 +190,13 @@ private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: ()
                 val rows = listOf(
                     Triple(Ic.Entries, "All entries" to "Search and filter by month", "entries"),
                     Triple(Ic.Receipt, "Receipt photo" to "Read a receipt or payment slip", "receipt"),
-                    Triple(Ic.Import, "Import a statement" to "CSV or Excel from your bank or card", "import"),
+                    Triple(Ic.Import, "Import a statement" to "CSV, Excel or PDF statement", "import"),
                     Triple(Ic.Recurring, "Recurring entries" to "Rent, subscriptions, salary", "recurring"),
-                    Triple(Ic.Phone, "Phone notifications and photos" to "Apps and photo albums the phone sends", "devices"),
+                    Triple(Ic.Phone, "Phone sync" to "Notifications and photo albums", "devices"),
                     Triple(Ic.Categories, "Categories" to "Add, rename, move or hide", "categories"),
                 )
                 rows.forEachIndexed { i, (icon, text, path) ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Line))
+                    if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 72.dp).height(1.dp).background(Tokens.Line))
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onOpen(path) }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -195,14 +214,14 @@ private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: ()
                 }
             }
         }
-        TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp)) {
-            Text("Log out ($username)", color = Tokens.Out)
-        }
+        Text("Signed in as $username", fontSize = 14.sp, color = Tokens.Muted, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
+        AppButton("Log out", { confirm = true }, Modifier.fillMaxWidth(), kind = Kind.DangerOutline)
     }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Log out?") },
+            text = { Text("The phone stops sending notifications and photos until you sign in again.") },
             confirmButton = { Button(onClick = { confirm = false; onSignOut() }) { Text("Log out") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )

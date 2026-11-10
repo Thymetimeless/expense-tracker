@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -87,13 +90,24 @@ private fun HomeBody(
 ) {
     val today = remember { Format.today() }
     MonthNav(Format.monthLabel(h.month), h.prevMonth, h.nextMonth, { onMonth(h.prevMonth) }, { h.nextMonth?.let(onMonth) })
+    CurrencyNote()
 
     h.mailProblems.takeIf { it.isNotEmpty() }?.let { ErrorBox("Mail sync problem\n" + it.joinToString("\n")) }
+    var askAll by remember { mutableStateOf(false) }
     if (h.pendingCount > 0) {
-        Box(Modifier.clickable(onClick = onReview)) {
-            Banner("${h.pendingCount} item${if (h.pendingCount == 1) "" else "s"} waiting for your check")
+        // Confirm all lives here, away from "View all", and always asks first.
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = Tokens.WarnSoft) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${h.pendingCount} to check", color = Tokens.Warn,
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f).clickable(onClick = onReview).padding(vertical = 10.dp),
+                )
+                if (h.confirmableCount > 0) AppButton("Confirm all ${h.confirmableCount}", { askAll = true }, kind = Kind.Outline, small = true)
+            }
         }
     }
+    if (askAll) ConfirmAllDialog(h.confirmableCount, onYes = { askAll = false; onConfirmAll() }, onNo = { askAll = false })
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Kpi("INCOME", Format.minor(h.income), "${h.incomeCount} ${if (h.incomeCount == 1) "entry" else "entries"}", Tokens.In, Modifier.weight(1f))
@@ -114,9 +128,6 @@ private fun HomeBody(
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Recent", Modifier.weight(1f))
-                if (h.confirmableCount > 0) {
-                    AppButton("Confirm all ${h.confirmableCount}", onConfirmAll, kind = Kind.Outline, small = true)
-                }
                 TextButton(onClick = onViewAll, modifier = Modifier.height(44.dp)) { Text("View all", fontWeight = FontWeight.SemiBold) }
             }
             if (h.recent.isEmpty()) {
@@ -141,8 +152,8 @@ private fun HomeBody(
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(12.dp).background(parseColor(g.color), RoundedCornerShape(3.dp)))
                         Text(Format.capFirst(g.name), Modifier.weight(1f), color = Tokens.Text)
-                        Text("${Math.round(g.pct)}%", fontSize = 14.sp, color = Tokens.Muted)
-                        Text(Format.minor(g.total), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                        Text(String.format(java.util.Locale.US, "%.1f%%", g.pct), Modifier.width(56.dp), fontSize = 14.sp, color = Tokens.Muted, textAlign = TextAlign.End)
+                        Text(Format.minor(g.total), Modifier.width(96.dp), fontWeight = FontWeight.SemiBold, color = Tokens.Text, textAlign = TextAlign.End)
                     }
                 }
             }
@@ -173,11 +184,11 @@ fun MonthBars(values: List<Pair<String, Long>>) {
                 val bar = (amount * 110 / peak).toInt().coerceAtLeast(4)
                 Box(
                     Modifier.fillMaxWidth().height(bar.dp).background(
-                        if (amount == 0L) Tokens.Line else if (last) Tokens.Accent else Tokens.Bar, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
+                        if (amount == 0L) Tokens.Line else if (last) Tokens.Accent else Color(0xFF8FAAF0), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
                     ),
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(month.substring(5), fontSize = 12.sp, color = Tokens.Muted)
+                Text(Format.monthLabel(month, true), fontSize = 12.sp, color = Tokens.Muted)
             }
         }
     }

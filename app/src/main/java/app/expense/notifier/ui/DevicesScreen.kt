@@ -1,5 +1,7 @@
 package app.expense.notifier.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -62,11 +64,10 @@ fun DevicesScreen(vm: AppViewModel, onBack: () -> Unit) {
         Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenHeader("Phone notifications and photos", onBack)
-        Text(
+        ScreenHeader("Phone sync", onBack)
+        HelpText(
             "This app sends notifications from the apps you allow here to the tracker. Each one is read, checked against your existing entries, and waits in Review. " +
                 "One-time codes are dropped on the server and card numbers are removed before anything is read. Notifications from other apps never leave the phone.",
-            fontSize = 14.sp, color = Tokens.Muted,
         )
         problem?.let { ErrorBox(it) }
         LoadView(loader) { d ->
@@ -88,11 +89,10 @@ fun DevicesScreen(vm: AppViewModel, onBack: () -> Unit) {
             AddApp(context) { pkg, label -> act { vm.call { addApp(pkg, label) } } }
 
             SectionTitle("Photo albums", Modifier.padding(top = 8.dp))
-            Text(
+            HelpText(
                 "This app looks at new photos in the albums you allow here, such as Screenshots. A photo that looks like a slip is sent to the tracker, where Gemini reads it and decides " +
                     "whether it is a payment slip or receipt. If it is, it waits in Review. Photos in other albums never leave the phone, and the tracker does not keep the photos. " +
                     "Slip images show names and account numbers, and they are read by Google.",
-                fontSize = 14.sp, color = Tokens.Muted,
             )
             if (d.albums.isEmpty()) Text("No albums yet, so no photo leaves the phone.", color = Tokens.Muted, fontSize = 14.sp)
             d.albums.forEach { a ->
@@ -124,20 +124,33 @@ private fun AddApp(context: Context, onAdd: (String, String) -> Unit) {
     var pkg by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     val apps = remember { installedApps(context) }
+    var manual by remember { mutableStateOf(false) }
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SelectField("Pick from this phone's apps", "Choose an app", apps.map { (name, p) -> (name to p) to "$name ($p)" }) { (name, p) ->
+            SelectField("Pick from this phone's apps", label.ifBlank { "Choose an app" }, apps.map { (name, p) -> (name to p) to "$name ($p)" }) { (name, p) ->
                 pkg = p
                 label = name
             }
-            OutlinedTextField(
-                value = pkg, onValueChange = { pkg = it }, label = { Text("Package name") }, placeholder = { Text("com.example.bank") }, singleLine = true,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-            )
-            OutlinedTextField(
-                value = label, onValueChange = { label = it }, label = { Text("Label (optional)") }, placeholder = { Text("for example: My bank") }, singleLine = true,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            // The package name is a technical detail: it is only shown to someone who needs to type one.
+            if (manual) {
+                Labeled("Package name") {
+                    OutlinedTextField(
+                        value = pkg, onValueChange = { pkg = it }, placeholder = { Text("com.example.bank") }, singleLine = true,
+                        shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                    )
+                }
+                Labeled("Label (optional)") {
+                    OutlinedTextField(
+                        value = label, onValueChange = { label = it }, placeholder = { Text("for example: My bank") }, singleLine = true,
+                        shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Text(
+                if (manual) "Hide the package name" else "An app is not in the list? Type its package name",
+                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Tokens.Accent,
+                modifier = Modifier.heightIn(min = 44.dp).clickable { manual = !manual }.padding(vertical = 10.dp),
             )
             AppButton("Allow this app", { onAdd(pkg, label); pkg = ""; label = "" }, Modifier.fillMaxWidth(), enabled = pkg.isNotBlank())
         }
@@ -155,10 +168,12 @@ private fun AddAlbum(context: Context, onAdd: (String) -> Unit) {
             } else {
                 Text("Allow access to pictures when Android asks to pick an album from the list. You can also type the name.", fontSize = 14.sp, color = Tokens.Muted)
             }
-            OutlinedTextField(
-                value = album, onValueChange = { album = it }, label = { Text("Album name") }, placeholder = { Text("Screenshots") }, singleLine = true,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
-            )
+            Labeled("Album name") {
+                OutlinedTextField(
+                    value = album, onValueChange = { album = it }, placeholder = { Text("Screenshots") }, singleLine = true,
+                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                )
+            }
             AppButton("Watch this album", { onAdd(album); album = "" }, Modifier.fillMaxWidth(), enabled = album.isNotBlank())
         }
     }

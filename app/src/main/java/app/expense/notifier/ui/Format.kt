@@ -36,6 +36,11 @@ object Format {
         return if (short) name else "$name ${month.substring(0, 4)}"
     }
 
+    /** "Tue 10 Nov 2026" for a date field; the raw text when it is not a date. */
+    fun longDate(iso: String): String = runCatching {
+        java.time.LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.US))
+    }.getOrDefault(iso)
+
     /** "Nov 9", or "Today" when [iso] is [today] (both YYYY-MM-DD). */
     fun shortDay(iso: String, today: String): String {
         if (iso == today) return "Today"

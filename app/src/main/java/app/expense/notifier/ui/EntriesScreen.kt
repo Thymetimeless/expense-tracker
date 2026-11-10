@@ -1,5 +1,6 @@
 package app.expense.notifier.ui
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,23 +74,24 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
 
         (loader.state as? Load.Ready)?.value?.let { page ->
             MonthNav(Format.monthLabel(page.month), page.prevMonth, page.nextMonth, { month = page.prevMonth }, { page.nextMonth?.let { month = it } })
+            CurrencyNote()
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = typed, onValueChange = { typed = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                placeholder = { Text("Search payee, note or category") }, modifier = Modifier.weight(1f),
+                placeholder = { Text("Search entries") }, modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { q = typed }),
             )
-            AppButton("Search", { q = typed }, kind = Kind.Outline)
+            AppButton("Search", { q = typed }, Modifier.height(56.dp), kind = Kind.Outline)
         }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("All", direction.isEmpty() && status.isEmpty()) { direction = ""; status = "" }
             Chip("Expense", direction == "expense") { direction = "expense"; status = "" }
             Chip("Income", direction == "income") { direction = "income"; status = "" }
-            Chip("Needs review" + if (vm.pendingCount > 0) " (${vm.pendingCount})" else "", status == "pending_review") { status = "pending_review"; direction = "" }
+            Chip("Review" + if (vm.pendingCount > 0) " (${vm.pendingCount})" else "", status == "pending_review") { status = "pending_review"; direction = "" }
         }
 
         Panel(padding = 0) {
@@ -98,7 +101,7 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("More filters" + if (category.isNotEmpty() || minAmount.isNotEmpty() || maxAmount.isNotEmpty()) " (on)" else "", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-                    Text(if (more) "▴" else "▾", color = Tokens.Muted)
+                    Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.rotate(if (more) -90f else 90f))
                 }
                 if (more) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -128,17 +131,20 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
         LoadView(loader) { page ->
             val today = remember { Format.today() }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Kpi("Income", Format.minor(page.income), "", Tokens.In, Modifier.weight(1f), compact = true)
-                    Kpi("Expense", Format.minor(page.expense), "", Tokens.Out, Modifier.weight(1f), compact = true)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Kpi("Net", Format.minor(page.net), "", Tokens.Text, Modifier.weight(1f), compact = true)
-                    Kpi("Entries", page.count.toString(), "", Tokens.Text, Modifier.weight(1f), compact = true)
+                // One compact card instead of four: the first entry now shows without a long scroll.
+                Panel(padding = 14) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SummaryCell("INCOME", Format.minor(page.income), Tokens.In, Modifier.weight(1f))
+                            SummaryCell("EXPENSE", Format.minor(page.expense), Tokens.Out, Modifier.weight(1f))
+                            SummaryCell("NET", Format.minor(page.net), Tokens.Text, Modifier.weight(1f))
+                        }
+                        Text("${page.count} ${if (page.count == 1) "entry" else "entries"}", fontSize = 13.sp, color = Tokens.Muted)
+                    }
                 }
                 if (page.days.isEmpty()) Text("No entries this month.", color = Tokens.Muted)
                 page.days.forEach { day ->
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp, end = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp, end = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         val label = Format.dayHeader(day.date, today)
                         Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Muted)
                         if (day.spent > 0) Text("-" + Format.minor(day.spent), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Out)
@@ -179,4 +185,12 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (selected) Tokens.Accent else Tokens.Muted) }
+}
+
+@Composable
+private fun SummaryCell(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Tokens.Muted, letterSpacing = 0.4.sp)
+        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+    }
 }

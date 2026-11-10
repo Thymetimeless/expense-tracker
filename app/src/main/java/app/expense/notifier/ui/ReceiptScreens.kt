@@ -62,7 +62,7 @@ import java.util.UUID
 
 /** Take or choose a photo of a receipt or payment slip; the tracker reads it and you check the result. */
 @Composable
-fun ReceiptScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun ReceiptScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit, onAdd: () -> Unit = {}, onImport: () -> Unit = {}) {
     val loader = rememberLoader(vm, Unit) { receipts() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -101,7 +101,15 @@ fun ReceiptScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit
         problem?.let { ErrorBox(it) }
         LoadView(loader) { info ->
             if (info.disabled != null) {
-                ErrorBox(info.disabled)
+                // Not an error: the feature is simply off. Say so, and say what to do meanwhile.
+                Banner(info.disabled)
+                Panel {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Until it is on, you can", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                        AppButton("Add an entry by hand", onAdd, Modifier.fillMaxWidth())
+                        AppButton("Import a statement", onImport, Modifier.fillMaxWidth(), kind = Kind.Outline)
+                    }
+                }
             } else {
                 Panel {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
