@@ -88,7 +88,7 @@ fun AppShell(vm: AppViewModel, username: String) {
                     onReview = { go(Routes.REVIEW) },
                 )
             }
-            composable(Routes.REVIEW) { Coming("Review") }
+            composable(Routes.REVIEW) { ReviewScreen(vm, onEdit = { nav.navigate("edit/$it") }) }
             composable(Routes.ADD) { EntryFormScreen(vm, null) { nav.popBackStack() } }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 EntryFormScreen(vm, entry.arguments?.getString("id")) { nav.popBackStack() }
@@ -99,17 +99,9 @@ fun AppShell(vm: AppViewModel, username: String) {
             ) { entry ->
                 EntriesScreen(vm, entry.arguments?.getString("month"), onOpenEntry = { nav.navigate("edit/$it") }, onBack = { nav.popBackStack() })
             }
-            composable(Routes.STATS) { Coming("Stats") }
+            composable(Routes.STATS) { StatsScreen(vm) }
             composable(Routes.MORE) { MoreScreen(username, onEntries = { nav.navigate("entries") }, onSignOut = vm::signOut) }
         }
-    }
-}
-
-@Composable
-private fun Coming(title: String) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(20.dp)) {
-        Text(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-        Text("Native screen coming next.", color = Tokens.Muted, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
