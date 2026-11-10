@@ -97,7 +97,6 @@ fun AppShell(vm: AppViewModel, username: String) {
                     vm,
                     onOpenEntry = { nav.navigate("edit/$it") },
                     onViewAll = { nav.navigate("entries?month=$it") },
-                    onReview = { go(Routes.REVIEW) },
                 )
             }
             composable(Routes.REVIEW) { ReviewScreen(vm, onEdit = { nav.navigate("edit/$it") }, onComplete = { nav.navigate("inbox/$it") }) }

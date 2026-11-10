@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Surface
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,12 +36,11 @@ import androidx.compose.ui.unit.sp
 import app.expense.notifier.api.ApiException
 import app.expense.notifier.api.Home
 import app.expense.notifier.api.confirm
-import app.expense.notifier.api.confirmAll
 import app.expense.notifier.api.home
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(vm: AppViewModel, onOpenEntry: (String) -> Unit, onViewAll: (String) -> Unit, onReview: () -> Unit) {
+fun HomeScreen(vm: AppViewModel, onOpenEntry: (String) -> Unit, onViewAll: (String) -> Unit) {
     var month by rememberSaveable { mutableStateOf<String?>(null) }
     val loader = rememberLoader(vm, month) { home(month) }
     val scope = rememberCoroutineScope()
@@ -69,9 +67,7 @@ fun HomeScreen(vm: AppViewModel, onOpenEntry: (String) -> Unit, onViewAll: (Stri
                 onMonth = { month = it },
                 onOpenEntry = onOpenEntry,
                 onViewAll = { onViewAll(h.month) },
-                onReview = onReview,
                 onConfirm = { id -> run { vm.call { confirm(id) } } },
-                onConfirmAll = { run { vm.call { confirmAll() } } },
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -84,30 +80,13 @@ private fun HomeBody(
     onMonth: (String) -> Unit,
     onOpenEntry: (String) -> Unit,
     onViewAll: () -> Unit,
-    onReview: () -> Unit,
     onConfirm: (String) -> Unit,
-    onConfirmAll: () -> Unit,
 ) {
     val today = remember { Format.today() }
     MonthNav(Format.monthLabel(h.month), h.prevMonth, h.nextMonth, { onMonth(h.prevMonth) }, { h.nextMonth?.let(onMonth) })
     CurrencyNote()
 
     h.mailProblems.takeIf { it.isNotEmpty() }?.let { ErrorBox("Mail sync problem\n" + it.joinToString("\n")) }
-    var askAll by remember { mutableStateOf(false) }
-    if (h.pendingCount > 0) {
-        // Confirm all lives here, away from "View all", and always asks first.
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = Tokens.WarnSoft) {
-            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${h.pendingCount} to check", color = Tokens.Warn,
-                    fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f).clickable(onClick = onReview).padding(vertical = 10.dp),
-                )
-                if (h.confirmableCount > 0) AppButton("Confirm all ${h.confirmableCount}", { askAll = true }, kind = Kind.Outline, small = true)
-            }
-        }
-    }
-    if (askAll) ConfirmAllDialog(h.confirmableCount, onYes = { askAll = false; onConfirmAll() }, onNo = { askAll = false })
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Kpi("INCOME", Format.minor(h.income), "${h.incomeCount} ${if (h.incomeCount == 1) "entry" else "entries"}", Tokens.In, Modifier.weight(1f))
