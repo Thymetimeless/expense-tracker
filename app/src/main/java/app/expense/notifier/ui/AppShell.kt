@@ -1,5 +1,8 @@
 package app.expense.notifier.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,7 +85,13 @@ fun AppShell(vm: AppViewModel, username: String) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = { if (!keyboardOpen) BottomTabs(route, vm.pendingCount, ::go) },
     ) { padding ->
-        NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding).fillMaxSize()) {
+        // The default fade lasts 700 ms, which feels slow; 150 ms keeps the fade but stays out of the way.
+        val fade = tween<Float>(150)
+        NavHost(
+            nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding).fillMaxSize(),
+            enterTransition = { fadeIn(fade) }, exitTransition = { fadeOut(fade) },
+            popEnterTransition = { fadeIn(fade) }, popExitTransition = { fadeOut(fade) },
+        ) {
             composable(Routes.HOME) {
                 HomeScreen(
                     vm,
