@@ -31,6 +31,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var auth: AuthState by mutableStateOf(AuthState.Checking)
         private set
     var pendingCount by mutableIntStateOf(0)
+    /** Goes up whenever something was changed, so open screens load again. */
+    var dataVersion by mutableIntStateOf(0)
+        private set
     var loginError: String? by mutableStateOf(null)
         private set
     var busy by mutableStateOf(false)
@@ -93,6 +96,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     } catch (e: ApiException) {
         if (e.signedOut) auth = AuthState.SignedOut
         throw e
+    }
+
+    /** Call after any change (add, edit, confirm...): open screens reload and the Review badge is refreshed. */
+    fun changed() {
+        dataVersion++
+        viewModelScope.launch {
+            try {
+                pendingCount = withContext(Dispatchers.IO) { api.me().pendingCount }
+            } catch (e: ApiException) {
+                if (e.signedOut) auth = AuthState.SignedOut
+            }
+        }
     }
 
     private fun signedIn(username: String): AuthState {

@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -78,11 +80,27 @@ fun AppShell(vm: AppViewModel, username: String) {
         bottomBar = { BottomTabs(route, vm.pendingCount, ::go) },
     ) { padding ->
         NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding).fillMaxSize()) {
-            composable(Routes.HOME) { Coming("Home") }
+            composable(Routes.HOME) {
+                HomeScreen(
+                    vm,
+                    onOpenEntry = { nav.navigate("edit/$it") },
+                    onViewAll = { nav.navigate("entries?month=$it") },
+                    onReview = { go(Routes.REVIEW) },
+                )
+            }
             composable(Routes.REVIEW) { Coming("Review") }
-            composable(Routes.ADD) { Coming("Add entry") }
+            composable(Routes.ADD) { EntryFormScreen(vm, null) { nav.popBackStack() } }
+            composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                EntryFormScreen(vm, entry.arguments?.getString("id")) { nav.popBackStack() }
+            }
+            composable(
+                "entries?month={month}",
+                arguments = listOf(navArgument("month") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) { entry ->
+                EntriesScreen(vm, entry.arguments?.getString("month"), onOpenEntry = { nav.navigate("edit/$it") }, onBack = { nav.popBackStack() })
+            }
             composable(Routes.STATS) { Coming("Stats") }
-            composable(Routes.MORE) { MoreScreen(username, vm::signOut) }
+            composable(Routes.MORE) { MoreScreen(username, onEntries = { nav.navigate("entries") }, onSignOut = vm::signOut) }
         }
     }
 }
@@ -145,7 +163,7 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(
 }
 
 @Composable
-private fun MoreScreen(username: String, onSignOut: () -> Unit) {
+private fun MoreScreen(username: String, onEntries: () -> Unit, onSignOut: () -> Unit) {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -163,7 +181,7 @@ private fun MoreScreen(username: String, onSignOut: () -> Unit) {
                 rows.forEachIndexed { i, (icon, text, path) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Line))
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { openWebPage(context, path) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { if (path == "/entries") onEntries() else openWebPage(context, path) }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {

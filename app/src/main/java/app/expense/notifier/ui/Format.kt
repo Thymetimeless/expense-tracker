@@ -13,6 +13,20 @@ object Format {
         return sign + String.format(Locale.US, "%,d", abs / 100) + "." + (abs % 100).toString().padStart(2, '0')
     }
 
+    /** "MON 9 NOV", with "TODAY · " in front for today: the heading above one day's entries. */
+    fun dayHeader(iso: String, today: String): String {
+        val date = java.time.LocalDate.parse(iso)
+        val day = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
+        val label = "$day ${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
+        return (if (iso == today) "Today · $label" else label).uppercase(Locale.US)
+    }
+
+    /** Today as YYYY-MM-DD, on this phone's clock. */
+    fun today(): String = java.time.LocalDate.now().toString()
+
+    /** Minor units as the plain text a form field takes: "245.50", no separators. */
+    fun plain(amount: Long): String = (amount / 100).toString() + "." + (amount % 100).toString().padStart(2, '0')
+
     /** "+1,200.00" for income and "-250.00" for expense, as the website's lists show amounts. */
     fun signed(direction: String, amount: Long): String = (if (direction == "income") "+" else "-") + minor(amount)
 

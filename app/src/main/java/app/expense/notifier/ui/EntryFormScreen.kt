@@ -1,0 +1,248 @@
+package app.expense.notifier.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.expense.notifier.api.ApiException
+import app.expense.notifier.api.CategoryNode
+import app.expense.notifier.api.EntryDraft
+import app.expense.notifier.api.addEntry
+import app.expense.notifier.api.categories
+import app.expense.notifier.api.deleteEntry
+import app.expense.notifier.api.entry
+import app.expense.notifier.api.updateEntry
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/** Add a new entry, or edit the one with [entryId]. Calls [onDone] after saving, deleting or cancelling. */
+@Composable
+fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
+    val editing = entryId != null
+    var draft by remember(entryId) { mutableStateOf<EntryDraft?>(if (editing) null else EntryDraft(occurredOn = Format.today())) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    if (editing && draft == null) {
+        LaunchedEffect(entryId) {
+            try {
+                val e = vm.call { entry(entryId!!) }
+                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty())
+            } catch (e: ApiException) {
+                loadError = e.message
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScreenHeader(if (editing) "Edit entry" else "Add entry", onDone)
+        loadError?.let { ErrorBox(it) }
+        val d = draft
+        if (d == null) {
+            if (loadError == null) Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+            return@Column
+        }
+        error?.let { ErrorBox(it) }
+        Panel {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                DirectionSwitch(d.direction) { draft = d.copy(direction = it, category = "") }
+                OutlinedTextField(
+                    value = d.amount, onValueChange = { draft = d.copy(amount = it) }, label = { Text("Amount (THB)") },
+                    placeholder = { Text("0.00", fontSize = 28.sp, fontWeight = FontWeight.Bold) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold),
+                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                DateField(d.occurredOn) { draft = d.copy(occurredOn = it) }
+                OutlinedTextField(
+                    value = d.counterparty, onValueChange = { draft = d.copy(counterparty = it) }, label = { Text("Payee / source (optional)") },
+                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                )
+                CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { draft = d.copy(category = it) }
+                OutlinedTextField(
+                    value = d.note, onValueChange = { draft = d.copy(note = it) }, label = { Text("Note (optional)") },
+                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                )
+                AppButton(
+                    if (editing) "Save changes" else "Save",
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                if (editing) {
+                                    vm.call { updateEntry(entryId!!, d) }
+                                } else {
+                                    val saved = vm.call { addEntry(d) }
+                                    if (saved.duplicate) Toast.makeText(context, "Saved. Another entry with the same type, amount and date already exists.", Toast.LENGTH_LONG).show()
+                                }
+                                vm.changed()
+                                onDone()
+                            } catch (e: ApiException) {
+                                error = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(), enabled = !busy && d.amount.isNotBlank(),
+                )
+                AppButton("Cancel", onDone, Modifier.fillMaxWidth(), kind = Kind.Ghost)
+            }
+        }
+        if (editing) AppButton("Delete this entry", { confirmDelete = true }, Modifier.fillMaxWidth(), kind = Kind.Danger)
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this entry?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        try {
+                            vm.call { deleteEntry(entryId!!) }
+                            vm.changed()
+                            onDone()
+                        } catch (e: ApiException) {
+                            error = e.message
+                        }
+                    }
+                }) { Text("Delete", color = Tokens.Out) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun ScreenHeader(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Back", onClick = onBack).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Icon24(Ic.Back, Tokens.Text)
+        }
+        ScreenTitle(title)
+    }
+}
+
+/** Expense / Income switch: the chosen side is lifted and coloured red or green, like the website's. */
+@Composable
+fun DirectionSwitch(direction: String, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Tokens.Soft, RoundedCornerShape(12.dp)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        listOf("expense" to "Expense", "income" to "Income").forEach { (value, label) ->
+            val selected = direction == value
+            Box(
+                Modifier.weight(1f).heightIn(min = 44.dp)
+                    .background(if (selected) Tokens.Card else Tokens.Soft, RoundedCornerShape(10.dp))
+                    .clickable(role = Role.RadioButton) { onChange(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label, fontWeight = FontWeight.Medium,
+                    color = if (!selected) Tokens.Muted else if (value == "income") Tokens.In else Tokens.Out,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateField(value: String, onChange: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedTextField(
+            value = value, onValueChange = {}, readOnly = true, label = { Text("Date") }, singleLine = true,
+            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        Box(Modifier.matchParentSize().clickable { open = true })
+    }
+    if (open) {
+        val initial = runCatching { LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onChange(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
+                    open = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+}
+
+/** A category drop-down for [direction]: "Food" for a main category, "Food › Groceries" for a sub category. */
+@Composable
+fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: String, allowAny: Boolean = false, onChange: (String) -> Unit) {
+    val loader = rememberLoader(vm, value) { categories(value) }
+    var open by remember { mutableStateOf(false) }
+    val groups: List<CategoryNode> = (loader.state as? Load.Ready)?.value.orEmpty().filter { direction == null || it.direction == direction }
+    Box {
+        OutlinedTextField(
+            value = if (value.isEmpty()) (if (allowAny) "Any category" else "No category") else Format.capFirst(value),
+            onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
+            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp)) },
+        )
+        Box(Modifier.matchParentSize().clickable { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(if (allowAny) "Any category" else "No category") }, onClick = { onChange(""); open = false })
+            groups.forEach { g ->
+                DropdownMenuItem(text = { Text(Format.capFirst(g.name), fontWeight = FontWeight.SemiBold) }, onClick = { onChange(g.name); open = false })
+                g.children.forEach { c ->
+                    DropdownMenuItem(
+                        text = { Text(Format.capFirst(g.name) + " › " + Format.capFirst(c)) },
+                        onClick = { onChange(c); open = false },
+                    )
+                }
+            }
+        }
+    }
+}

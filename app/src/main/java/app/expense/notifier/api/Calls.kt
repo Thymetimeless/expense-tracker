@@ -1,0 +1,63 @@
+package app.expense.notifier.api
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+// One function per screen action. Each blocks, so call them through AppViewModel.call (off the main thread).
+
+internal fun query(vararg params: Pair<String, String?>): String {
+    val parts = params.filter { !it.second.isNullOrEmpty() }.map { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
+    return if (parts.isEmpty()) "" else "?" + parts.joinToString("&")
+}
+
+private fun seg(id: String) = URLEncoder.encode(id, "UTF-8")
+
+fun ApiClient.home(month: String? = null): Home = Home.parse(get("/api/home" + query("month" to month)))
+
+fun ApiClient.entries(month: String? = null, filter: EntriesFilter = EntriesFilter()): EntriesPage = EntriesPage.parse(
+    get(
+        "/api/entries" + query(
+            "month" to month, "q" to filter.q, "category" to filter.category, "direction" to filter.direction,
+            "status" to filter.status, "min_amount" to filter.minAmount, "max_amount" to filter.maxAmount,
+        ),
+    ),
+)
+
+fun ApiClient.entry(id: String): Entry = Entry.parse(get("/api/entries/" + seg(id)))
+
+fun ApiClient.addEntry(draft: EntryDraft): AddResult {
+    val reply = post("/api/entries", draft.toJson())
+    return AddResult(reply.getBoolean("duplicate"), reply.getString("month"))
+}
+
+fun ApiClient.updateEntry(id: String, draft: EntryDraft): Entry = Entry.parse(put("/api/entries/" + seg(id), draft.toJson()))
+
+fun ApiClient.deleteEntry(id: String) {
+    delete("/api/entries/" + seg(id))
+}
+
+fun ApiClient.review(): ReviewQueue = ReviewQueue.parse(get("/api/review"))
+
+fun ApiClient.confirm(id: String) {
+    post("/api/entries/" + seg(id) + "/confirm")
+}
+
+fun ApiClient.reject(id: String) {
+    post("/api/entries/" + seg(id) + "/reject")
+}
+
+fun ApiClient.merge(id: String, target: String) {
+    post("/api/entries/" + seg(id) + "/merge", JSONObject().put("target", target))
+}
+
+/** Confirms every pending entry that is not a possible duplicate; returns how many were confirmed. */
+fun ApiClient.confirmAll(): Int = post("/api/review/confirm-all").getInt("confirmed")
+
+fun ApiClient.stats(month: String? = null, span: Int = 1): Stats = Stats.parse(get("/api/stats" + query("month" to month, "span" to span.toString())))
+
+/** The category tree for a picker. [current] keeps an old, hidden category visible when editing an entry that uses it. */
+fun ApiClient.categories(current: String = ""): List<CategoryNode> {
+    val groups: JSONArray = get("/api/categories" + query("current" to current)).getJSONArray("groups")
+    return groups.objects().map { g -> CategoryNode(g.getString("name"), g.getString("direction"), g.list("children").map { it.getString("name") }) }
+}

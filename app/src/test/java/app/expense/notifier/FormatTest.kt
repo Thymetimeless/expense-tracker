@@ -15,6 +15,13 @@ class FormatTest {
     }
 
     @Test
+    fun plainAmountsFillAFormField() {
+        assertEquals("245.50", Format.plain(24550))
+        assertEquals("0.05", Format.plain(5))
+        assertEquals("12345.67", Format.plain(1234567))
+    }
+
+    @Test
     fun signedAmountsFollowTheDirection() {
         assertEquals("-250.00", Format.signed("expense", 25000))
         assertEquals("+1,200.00", Format.signed("income", 120000))
@@ -26,6 +33,12 @@ class FormatTest {
         assertEquals("Oct", Format.monthLabel("2026-10", short = true))
         assertEquals("Today", Format.shortDay("2026-11-10", "2026-11-10"))
         assertEquals("Nov 9", Format.shortDay("2026-11-09", "2026-11-10"))
+    }
+
+    @Test
+    fun dayHeadings() {
+        assertEquals("MON 9 NOV", Format.dayHeader("2026-11-09", "2026-11-10"))
+        assertEquals("TODAY · TUE 10 NOV", Format.dayHeader("2026-11-10", "2026-11-10"))
     }
 
     @Test
