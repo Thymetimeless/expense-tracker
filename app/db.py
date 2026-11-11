@@ -326,6 +326,13 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     CREATE INDEX idx_entries_offset ON entries (offset_with);
     """,
     _migration_photos,
+    # K PLUS movements: the minute of the transaction (HH:MM, Bangkok) lets sources that can arrive hours apart
+    # find each other; card_check says whether a bank K PLUS mail has been seen (waiting / card / transfer).
+    """
+    ALTER TABLE entries ADD COLUMN occurred_time TEXT;
+    ALTER TABLE entries ADD COLUMN card_check TEXT CHECK (card_check IN ('waiting', 'card', 'transfer'));
+    CREATE INDEX idx_entries_card ON entries (card_check) WHERE card_check = 'waiting';
+    """,
 ]
 
 

@@ -14,7 +14,7 @@ import uuid
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import categorize, config, dedupe, entries, extract, mail
+from . import categorize, config, dedupe, entries, extract, kbank, mail
 
 SUBJECT_KEEP_DAYS = 14
 
@@ -150,14 +150,19 @@ def process_message(
         found=found,
         fallback_date=parsed.sent_at.astimezone(config.TZ).date(),
         categorizer=categorizer,
+        kind=parsed.from_domain or None,
+        fallback_at=parsed.sent_at,
     )
 
 
 def _settle(
     conn: sqlite3.Connection, record, *, user_id: int, found: extract.Extraction, fallback_date: date,
-    categorizer: categorize.Categorizer | None = None,
+    categorizer: categorize.Categorizer | None = None, kind: str | None = None, fallback_at: datetime | None = None,
 ) -> str:
     """Everything after the model has read an item: record it, check duplicates, create the entry.
+
+    `kind` names the source (package, sender domain or "photo"): with it, an item that another source already
+    turned into an entry (same amount, same minute) is linked to that entry instead of making a second one.
 
     `record(decision, **fields)` stores the source row and returns its id. Shared by mail and
     notifications so both follow the same duplicate rule and both wait for the owner's check.
@@ -175,6 +180,18 @@ def _settle(
 
     estimated = found.occurred_on is None
     when = date.fromisoformat(found.occurred_on) if found.occurred_on else fallback_date
+    hhmm = None if estimated else found.occurred_time
+    if kind:
+        same = kbank.find_movement(
+            conn, user_id, direction=found.direction, amount_minor=found.amount_minor, day=when, hhmm=hhmm,
+            fallback=fallback_at, kind=kind,
+        )  # fmt: skip
+        if same is not None:
+            source_id = record("matched", extraction=payload, entry_id=same["id"])
+            entries.link_source(conn, same["id"], source_id, "matched")
+            kbank.absorb(conn, same, found, hhmm, kind)
+            conn.commit()
+            return "matched"
     candidate = dedupe.Candidate(
         direction=found.direction,
         amount_minor=found.amount_minor,
@@ -209,6 +226,11 @@ def _settle(
     )
     real_source = record("created", extraction=payload, entry_id=entry_id)
     conn.execute("UPDATE entries SET source_item_id = ? WHERE id = ?", (real_source, entry_id))
+    if kind and hhmm:
+        check = kbank.initial_card_check(kind, found.direction)
+        conn.execute("UPDATE entries SET occurred_time = ?, card_check = ? WHERE id = ?", (hhmm, check, entry_id))
+    elif kind and kind in config.kbank_mail_domains():
+        conn.execute("UPDATE entries SET card_check = 'transfer' WHERE id = ?", (entry_id,))
     entries.link_source(conn, entry_id, real_source, "created")
     conn.commit()
     return "created"
@@ -266,6 +288,22 @@ def process_notification(
             ),
         )  # fmt: skip
         return source_id
+
+    # The bank's own fixed-format texts (K PLUS notification, KBank Live in LINE) are read locally, without the
+    # reader, and skip the same-text rule: two 25.00 payments in one minute read exactly alike but are two payments.
+    movement = kbank.parse(package, title, text)
+    if movement is not None:
+        found = extract.Extraction(
+            is_financial_record=True, direction=movement.direction, occurred_on=movement.at.date().isoformat(),
+            amount_minor=movement.amount_minor, counterparty=None, transaction_ref=movement.reference or None,
+            needs_review=False, reason="bank text", occurred_time=f"{movement.at:%H:%M}",
+        )  # fmt: skip
+        result = _settle(
+            conn, record, user_id=user_id, found=found, fallback_date=movement.at.date(), categorizer=categorizer,
+            kind=package, fallback_at=movement.at,
+        )
+        kbank.settle_waiting(conn)
+        return result
 
     if conn.execute(
         "SELECT id FROM source_items WHERE user_id = ? AND content_hash = ? "
@@ -357,5 +395,5 @@ def process_photo(
     found = extract.validate_extraction(extractor.extract(image, "image/jpeg", today), today)
     return _settle(
         conn, record, user_id=user_id, found=found, fallback_date=taken_at.astimezone(config.TZ).date(),
-        categorizer=categorizer,
+        categorizer=categorizer, kind="photo",
     )

@@ -103,6 +103,33 @@ file and is never saved. The bank is detected from the file and the columns come
   notification, is still flagged.
 - A new bank layout or a changed PDF design makes the reader refuse the file; it never guesses.
 
+## K PLUS movements (notification, LINE, bank mail)
+
+One K PLUS movement can arrive up to five times: the K PLUS app notification, the "KBank Live" LINE
+message, the bank's mail, a slip picture and a shop's receipt mail (Grab, Bolt, Shopee). Any of them can be
+hours late and in any order, so each item is placed by the transaction time printed in its own text, and
+whichever arrives first creates the entry. The others join it (same amount, same minute, at most one item per
+source) and add what they know: payee, reference, balance, shop. Two equal payments in one minute stay two entries.
+
+- The bank's own texts (K PLUS notification, KBank Live) are read by a pattern in `app/kbank.py`: no reader
+  call, nothing leaves this machine. Add the K PLUS app on the "Phone notifications" page as usual.
+- Card payments: the bank sends no mail for them. An expense seen by notification or LINE that still has no K PLUS
+  mail `EXPENSE_CARD_HOLD_HOURS` (12) after its transaction time is labelled "Card payment" in its note. A bank
+  mail that arrives later removes the label. Income is never a card payment. The label is a best guess until
+  the wait has passed; labelling runs in `scripts/poll_mail.py` and whenever a bank text arrives.
+- LINE: `scripts/poll_line.py` (on the PC, Windows Task Scheduler every 15 minutes) reads the room with
+  line-cli and posts each message to `/api/notifications` as package `line.kbank` (no allow-list entry needed).
+  Brave must be open with the LINE extension signed in. Set `EXPENSE_URL`, `EXPENSE_USER`, `EXPENSE_PASSWORD`,
+  `EXPENSE_LINE_CLI` (path of `line.mjs`); optional `EXPENSE_LINE_ROOM`, `EXPENSE_LINE_COUNT` (40). It warns when
+  the balances do not chain (a message was missed). LINE ToS does not bless automating a personal account: keep
+  the pace low. LINE text goes only from the PC to this tracker.
+- Account numbers: K PLUS and LINE show the 4 digits before the check digit (x1234-x), the PDF statement uses the last
+  4. Put your full account numbers, comma separated, in `EXPENSE_KBANK_ACCOUNTS` in `.env` (never in the repo) and a
+  later statement import recognises these rows as duplicates. Without it they are marked "similar" instead.
+- Limits: only the English K PLUS notification text is parsed (Thai app language is not). Bank mails print the
+  transaction time to the second and a transaction number; a failed-payment mail ("(Failure)") is ignored. A mail
+  whose time the reader cannot find is matched within 30 minutes of its sent time.
+
 ## Mail (Phase 3)
 
 `python -m scripts.poll_mail` runs every 15 minutes (`deploy/expense-mail.timer`). For each account in the

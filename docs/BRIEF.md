@@ -11,6 +11,9 @@ Status: brief only. Implementation not started. Plan first, then wait for approv
 3. Read 2 of the owner's email accounts. For each incoming email, decide whether it is a receipt. If it is and it is not a duplicate, create an entry.
 4. Read the owner's phone notifications. For each notification from an allow-listed app, decide whether it is a receipt. If it is and it is not a duplicate, create an entry.
 5. Read new pictures in phone albums the owner allows (for example Screenshots). For each picture that could be a slip, decide whether it is a payment slip or receipt. If it is and it is not a duplicate, create an entry that waits in Review.
+6. Treat every K PLUS movement as one entry however many sources report it (app notification, "KBank Live" LINE
+   message, bank mail, slip picture, shop receipt mail). Each source can be hours late. An expense with no bank mail
+   after a wait is a card payment and its note says so.
 
 ## Duplicate rule (items 3 and 4)
 

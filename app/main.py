@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import (
-    api, categories, categorize, config, db, entries, extract, imports, ingest, notify, recurring, releases, security, statement,
+    api, categories, categorize, config, db, entries, extract, imports, ingest, kbank, notify, recurring, releases, security, statement,
     stats,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
@@ -1086,9 +1086,12 @@ def create_app(
             clean, error = notify.parse_payload(data)
             if error:
                 return JSONResponse({"error": error}, status_code=422)
-            if not notify.is_allowed(conn, user["id"], clean["package"]):
+            # The LINE poller (scripts/poll_line.py) is not an Android app, so it needs no allow-list entry.
+            if clean["package"] != kbank.LINE_PACKAGE and not notify.is_allowed(conn, user["id"], clean["package"]):
                 return JSONResponse({"status": "ignored", "reason": "app is not on the allow-list"})
-            disabled = disabled_reason(user)
+            # The bank's own texts are read locally, so they work even while the reader is switched off.
+            bank_text = kbank.parse(clean["package"], clean["title"], clean["text"]) is not None
+            disabled = None if bank_text else disabled_reason(user)
             if disabled:
                 return JSONResponse({"error": disabled}, status_code=503)
             user_id = int(user["id"])

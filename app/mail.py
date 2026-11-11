@@ -17,6 +17,8 @@ from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Callable
 
+from . import config
+
 MAX_BODY_CHARS = 20_000
 MAX_MODEL_CHARS = 8_000
 
@@ -184,6 +186,8 @@ def prefilter(
     if has_strong_otp(combined):
         return "dropped_sensitive", "otp-strong"
     domain = parsed.from_domain or ""
+    if "(failure)" in parsed.subject.lower() and domain in config.kbank_mail_domains():
+        return "ignored", "bank-failure"  # a payment that did not go through moves no money
     if any(domain == d or domain.endswith("." + d) for d in allowed_domains):
         return "passed", "allowed-domain"
     if _RECEIPT_WORDS.search(combined):

@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import categorize, config, db, entries, extract, ingest, mail
+from app import categorize, config, db, entries, extract, ingest, kbank, mail
 
 
 def load_accounts(path: Path) -> list[dict]:
@@ -118,7 +118,22 @@ def sync_account(
     return counts
 
 
+def sweep_card_payments() -> None:
+    """Label expenses that waited long enough without a K PLUS mail. Needs no mail account, so it runs first."""
+    if not config.db_path().is_file():
+        return
+    conn = db.connect(config.db_path())
+    try:
+        db.migrate(conn)
+        done = kbank.settle_waiting(conn)
+    finally:
+        conn.close()
+    if done:
+        print(f"card payments labelled: {done}")
+
+
 def main() -> int:
+    sweep_card_payments()
     secrets_path = config.mail_secrets_path()
     if not secrets_path.is_file():
         print(f"No mail secrets file at {secrets_path}; nothing to do.", file=sys.stderr)

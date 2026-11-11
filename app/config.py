@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -98,3 +99,26 @@ def notify_daily_limit() -> int:
     """Most phone notifications read by the model per user in 24 hours."""
     return int(os.environ.get("EXPENSE_NOTIFY_DAILY_LIMIT", "60"))
 
+
+def kbank_mail_domains() -> set[str]:
+    """Sender domains of the bank's own K PLUS mails. A mail from one of these proves a movement was not a card payment."""
+    raw = os.environ.get("EXPENSE_KBANK_MAIL_DOMAINS", "kasikornbank.com")
+    return {name.strip().lower() for name in raw.split(",") if name.strip()}
+
+
+def card_hold_hours() -> float:
+    """How long after the transaction time an expense waits for its K PLUS mail before it is called a card payment."""
+    return float(os.environ.get("EXPENSE_CARD_HOLD_HOURS", "12"))
+
+
+def kbank_accounts() -> dict[str, str]:
+    """EXPENSE_KBANK_ACCOUNTS = your full account numbers, comma separated (set it in .env, never in the repo).
+
+    K PLUS and LINE show the 4 digits before the check digit (x1234-x); the PDF statement uses the last 4 digits.
+    Returns {shown digits: statement digits}, so a LINE row and the same row of a later statement get one reference."""
+    found = {}
+    for raw in os.environ.get("EXPENSE_KBANK_ACCOUNTS", "").split(","):
+        digits = re.sub(r"\D", "", raw)
+        if len(digits) >= 5:
+            found[digits[-5:-1]] = digits[-4:]
+    return found

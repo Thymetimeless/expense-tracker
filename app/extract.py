@@ -38,6 +38,7 @@ Rules:
 - Never invent a value. If a field is not clearly visible, return null.
 - amount = the final amount paid or received, as a decimal string with at most 2 decimals and no thousands separators. Not a subtotal, a tax-only line, a balance or an account number.
 - occurred_on = the transaction date printed on the document, formatted YYYY-MM-DD. Thai documents write dates as day/month/year (07/11/2026 is 7 November 2026). A year above 2400 is Buddhist Era: subtract 543. If the date is missing or unreadable, return null.
+- occurred_time = the time of day of the transaction printed on the document, 24-hour HH:MM (drop any seconds, so 16:18:06 becomes 16:18; Thai local time). Null if no time is printed. Never use the time an email was sent.
 - direction = "expense" if money left the owner's pocket (a purchase, a transfer sent), "income" if money came in. Null if the document does not show which.
 - transaction_ref = the bank or merchant reference number of this one transaction. Null if none.
 - counterparty = the shop or brand name as people say it, short (for example "Grab", "7-Eleven", "Shopee"). Not the legal company name, and never the product or service. Null if unclear.
@@ -54,6 +55,7 @@ RECEIPT_SCHEMA = {
         # No enum: Gemini rejects null inside one. validate_extraction keeps only expense or income.
         "direction": {"type": ["string", "null"]},
         "occurred_on": {"type": ["string", "null"]},
+        "occurred_time": {"type": ["string", "null"]},
         "amount": {"type": ["string", "null"]},
         "counterparty": {"type": ["string", "null"]},
         "description": {"type": ["string", "null"]},
@@ -65,6 +67,7 @@ RECEIPT_SCHEMA = {
         "is_financial_record",
         "direction",
         "occurred_on",
+        "occurred_time",
         "amount",
         "counterparty",
         "description",
@@ -91,6 +94,7 @@ class Extraction:
     needs_review: bool
     reason: str
     description: str | None = None  # what was bought; stored as the entry's note
+    occurred_time: str | None = None  # "HH:MM" printed on the document; lets bank sources find each other
 
     def warnings(self) -> list[str]:
         notes = []
@@ -148,6 +152,12 @@ def validate_extraction(obj, today: date) -> Extraction:
         except ValueError:
             occurred_on = None
 
+    occurred_time = None
+    raw_time = obj.get("occurred_time")
+    if isinstance(raw_time, str) and re.fullmatch(r"\s*([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?\s*", raw_time):
+        hour, minute = raw_time.strip().split(":")[:2]  # bank mails print seconds too; the minute is enough
+        occurred_time = f"{int(hour):02d}:{minute}"
+
     extraction = Extraction(
         is_financial_record=obj["is_financial_record"],
         direction=direction,
@@ -155,6 +165,7 @@ def validate_extraction(obj, today: date) -> Extraction:
         amount_minor=amount_minor,
         counterparty=_clean_text(obj.get("counterparty"), 200),
         description=_clean_text(obj.get("description"), 100),
+        occurred_time=occurred_time,
         transaction_ref=_clean_text(obj.get("transaction_ref"), 64),
         needs_review=needs_review,
         reason=_clean_text(obj.get("reason"), 300) or "",
