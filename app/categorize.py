@@ -1,26 +1,23 @@
 """Suggest a category for a new pending entry.
 
-Order: a remembered rule for this payee, then the owner's confirmed history, then Gemini.
+Order: a remembered rule for this payee, then the owner's confirmed history, then `agy` (Gemini).
 Only the payee name, the direction and the owner's category names ever leave the server:
 never amounts, dates, references or mail text.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import sqlite3
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
-from . import categories, config
+from . import categories, config, extract
 
 log = logging.getLogger("expense.categorize")
 
-NONE_RECHECK = timedelta(days=30)  # ask again later when Gemini found no fitting category
+NONE_RECHECK = timedelta(days=30)  # ask again later when the AI found no fitting category
 MAX_PAYEE = 100
 _BRANCH_SUFFIX = re.compile(r"\s*(#|no\.?|branch|br\.?|สาขา)\s*\d+\s*$")
 
@@ -42,48 +39,36 @@ def normalize_payee(name: str | None) -> str | None:
     return text or None
 
 
-class GeminiCategorizer:
-    """Gemini over its REST API with a key from the environment (a free-tier key, no billing)."""
+class AgyCategorizer:
+    """Asks the Antigravity CLI for one category name: the same signed-in `agy` the receipt reader uses."""
 
-    def __init__(self, key: str, model: str, timeout: int = 20):
-        self._key, self._model, self._timeout = key, model, timeout
+    def __init__(self, runner: extract.AgyExtractor):
+        self._runner = runner
 
     def categorize(self, payee: str, direction: str, names: list[str]) -> str | None:
         prompt = (
             f"A {direction} entry is from the payee below. Pick the one category that fits it best, "
-            f'or "none" if nothing fits.\nPayee: {payee}\nCategories: {", ".join(names)}'
+            f'or "none" if nothing fits. Use no tools and no files.\nPayee: {payee}\nCategories: {", ".join(names)}'
         )
-        body = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": 0,
-                "responseMimeType": "application/json",
-                "responseSchema": {
-                    "type": "OBJECT",
-                    "properties": {"category": {"type": "STRING", "enum": [*names, "none"]}},
-                    "required": ["category"],
-                },
-            },
+        schema = {
+            "type": "object",
+            "properties": {"category": {"type": "string", "enum": [*names, "none"]}},
+            "required": ["category"],
         }
-        request = urllib.request.Request(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{self._model}:generateContent",
-            data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "x-goog-api-key": self._key},
-        )
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                reply = json.load(response)
-            answer = json.loads(reply["candidates"][0]["content"]["parts"][0]["text"])["category"]
-        except urllib.error.HTTPError as exc:  # status only: the body could echo the request
-            raise CategorizeError(f"Gemini answered HTTP {exc.code}") from None
-        except Exception as exc:
-            raise CategorizeError(f"Gemini call failed: {type(exc).__name__}") from None
+            answer = self._runner.run_json(prompt, schema)["category"]
+        except (extract.ExtractionError, KeyError, TypeError) as exc:
+            raise CategorizeError(str(exc) or type(exc).__name__) from None
         return None if answer == "none" else answer
 
 
-def from_config() -> GeminiCategorizer | None:
-    key = config.gemini_key()
-    return GeminiCategorizer(key, config.gemini_model()) if key else None
+def from_config() -> AgyCategorizer | None:
+    """On whenever receipt reading is on (same `agy` sign-in); off otherwise."""
+    if not config.reader_enabled():
+        return None
+    return AgyCategorizer(
+        extract.AgyExtractor(command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout())
+    )
 
 
 def _now() -> str:
@@ -149,7 +134,7 @@ def suggest(
             if rule["source"] == "owner":
                 return None, None
             if rule["category_id"] is None and rule["updated_at"] > (datetime.now(timezone.utc) - NONE_RECHECK).isoformat(timespec="seconds"):
-                return None, None  # Gemini already found nothing recently
+                return None, None  # the AI already found nothing recently
 
         for row in conn.execute(
             "SELECT e.counterparty, e.category_id, c.name FROM entries e JOIN categories c ON c.id = e.category_id "
@@ -163,7 +148,7 @@ def suggest(
 
         if categorizer is None:
             return None, None
-        limit = config.gemini_daily_limit() if daily_limit is None else daily_limit
+        limit = config.category_daily_limit() if daily_limit is None else daily_limit
         if _ai_calls_today(conn) >= limit:
             return None, None
         categories.ensure_defaults(conn, user_id)  # a user who never opened the pickers has none yet

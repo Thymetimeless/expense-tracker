@@ -3,13 +3,13 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import categories, categorize, db, entries, ingest
+from app import categories, categorize, db, entries, extract, ingest
 from tests.conftest import csrf_from
 from tests.test_ingest import GOOD, TODAY, FakeText
 
 
 class FakeAI:
-    """Stands in for Gemini and counts how many times it is asked."""
+    """Stands in for the AI and counts how many times it is asked."""
 
     def __init__(self, answer="transport", error=None):
         self.answer, self.error, self.calls = answer, error, []
@@ -52,7 +52,7 @@ def test_normalize_payee():
     assert n("Shop  Branch 12") == "shop" and n("   ") is None and n(None) is None
 
 
-def test_new_payee_asks_gemini_once_then_remembers(conn):
+def test_new_payee_asks_ai_once_then_remembers(conn):
     ai = FakeAI("transport")
     assert notify(conn, ai) == "created"
     first = entry_for(conn, "Grab")
@@ -103,7 +103,7 @@ def test_failures_and_unknown_answers_leave_no_category_and_no_rule(conn):
     assert conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 0
 
 
-def test_daily_limit_skips_gemini(conn):
+def test_daily_limit_skips_ai(conn):
     ai = FakeAI("food")
     notify(conn, ai, payee="One")
     notify(conn, ai, payee="Two")
@@ -153,33 +153,45 @@ def test_owner_confirming_or_editing_sets_the_rule_and_clears_the_badge(authed, 
     conn.close()
 
 
-def test_gemini_client_builds_a_safe_request_and_hides_errors(monkeypatch):
-    seen = {}
+FAKE_AGY = """
+import json, pathlib, sys
+args = sys.argv[1:]
+prompt = args[args.index("-p") + 1]
+schema = json.loads(pathlib.Path("schema.json").read_text())  # the schema sits in the working directory
+assert schema["properties"]["category"]["enum"] == ["food", "transport", "none"]
+assert "Payee: grab" in prompt and "9.99" not in prompt
+mode = args[args.index("--fake") + 1] if "--fake" in args else "food"
+if mode == "fail":
+    sys.exit(3)
+print(json.dumps({"status": "SUCCESS", "structured_output": {"category": mode}}))
+"""
 
-    class Reply:
-        def __enter__(self):
-            return self
 
-        def __exit__(self, *exc):
-            return False
+@pytest.fixture
+def fake_agy(tmp_path):
+    import sys
 
-        def read(self, *a):
-            return json.dumps({"candidates": [{"content": {"parts": [{"text": '{"category": "food"}'}]}}]}).encode()
+    script = tmp_path / "fake_agy.py"
+    script.write_text(FAKE_AGY)
+    return [sys.executable, str(script)]
 
-    def fake_open(request, timeout):
-        seen["url"], seen["headers"], seen["body"] = request.full_url, dict(request.header_items()), request.data
-        return Reply()
 
-    monkeypatch.setattr(categorize.urllib.request, "urlopen", fake_open)
-    answer = categorize.GeminiCategorizer("SECRET-KEY", "some-model").categorize("grab", "expense", ["food", "transport"])
-    assert answer == "food"
-    assert "SECRET-KEY" not in seen["url"] and seen["headers"]["X-goog-api-key"] == "SECRET-KEY"
-    assert b'"enum": ["food", "transport", "none"]' in seen["body"]
+def test_agy_categorizer_sends_only_the_payee_and_names(fake_agy):
+    ai = categorize.AgyCategorizer(extract.AgyExtractor(command=fake_agy))
+    assert ai.categorize("grab", "expense", ["food", "transport"]) == "food"
+    assert categorize.AgyCategorizer(extract.AgyExtractor(command=[*fake_agy, "--fake", "none"])).categorize(
+        "grab", "expense", ["food", "transport"]
+    ) is None
 
-    def boom(request, timeout):
-        raise OSError("SECRET-KEY leaked?")
 
-    monkeypatch.setattr(categorize.urllib.request, "urlopen", boom)
-    with pytest.raises(categorize.CategorizeError) as err:
-        categorize.GeminiCategorizer("SECRET-KEY", "m").categorize("grab", "expense", ["food"])
-    assert "SECRET-KEY" not in str(err.value)
+def test_agy_categorizer_turns_reader_failures_into_categorize_errors(fake_agy):
+    ai = categorize.AgyCategorizer(extract.AgyExtractor(command=[*fake_agy, "--fake", "fail"]))
+    with pytest.raises(categorize.CategorizeError):
+        ai.categorize("grab", "expense", ["food", "transport"])
+
+
+def test_categorizer_follows_the_reader_switch(monkeypatch):
+    monkeypatch.delenv("EXPENSE_READER_ENABLED", raising=False)
+    assert categorize.from_config() is None
+    monkeypatch.setenv("EXPENSE_READER_ENABLED", "1")
+    assert isinstance(categorize.from_config(), categorize.AgyCategorizer)

@@ -29,17 +29,18 @@ from app import kbank
 
 
 def payloads(lines: list[str]) -> tuple[list[dict], list[str]]:
-    """The bodies to post (oldest first) and warnings. The balance must chain from one message to the next,
-    otherwise a message was missed and the count to read should be raised."""
-    out, warnings, previous = [], [], None
+    """The bodies to post (oldest first) and warnings. The balance of each account must chain from one of its
+    messages to the next (the room mixes all accounts), otherwise a message was missed and the count to read
+    should be raised."""
+    out, warnings, previous = [], [], {}
     for line in lines:
         item = kbank.parse_line(line)
         if item is None:
             continue
         signed = item.amount_minor if item.direction == "income" else -item.amount_minor
-        if previous is not None and previous + signed != item.balance_minor:
+        if item.account in previous and previous[item.account] + signed != item.balance_minor:
             warnings.append(f"balance does not chain before the message of {item.at:%d %b %H:%M}: a message may be missing")
-        previous = item.balance_minor
+        previous[item.account] = item.balance_minor
         out.append({
             "package": kbank.LINE_PACKAGE, "title": "KBank Live", "text": line, "key": item.reference,
             "posted_at": item.at.isoformat(),

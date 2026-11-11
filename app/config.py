@@ -24,17 +24,9 @@ def today() -> date:
     return datetime.now(TZ).date()
 
 
-def gemini_key() -> str:
-    """Free-tier Gemini API key for category suggestions. Empty = suggestions off."""
-    return os.environ.get("EXPENSE_GEMINI_KEY", "").strip()
-
-
-def gemini_model() -> str:
-    return os.environ.get("EXPENSE_GEMINI_MODEL", "gemini-flash-latest").strip()
-
-
-def gemini_daily_limit() -> int:
-    return int(os.environ.get("EXPENSE_GEMINI_DAILY_LIMIT", "100"))
+def category_daily_limit() -> int:
+    """AI category suggestions per day (each one is a reader call)."""
+    return int(os.environ.get("EXPENSE_CATEGORY_DAILY_LIMIT", "100"))
 
 
 def photo_daily_limit() -> int:

@@ -275,12 +275,16 @@ class AgyExtractor:
     def extract_text(self, text: str, channel: str, meta: dict, today: date) -> dict:
         return self._run(self.text_prompt(text, channel, meta, today))
 
-    def _run(self, prompt: str, image: bytes | None = None) -> dict:
+    def run_json(self, prompt: str, schema: dict) -> dict:
+        """One text-only run with a caller-chosen output schema (used for category suggestions)."""
+        return self._run(prompt, schema=schema)
+
+    def _run(self, prompt: str, image: bytes | None = None, schema: dict | None = None) -> dict:
         if not self._gate.acquire(timeout=5):
             raise ExtractionError("The reader is busy with another item. Try again in a minute.")
         try:
             with tempfile.TemporaryDirectory() as workdir:  # holds only this item's files
-                Path(workdir, "schema.json").write_text(json.dumps(RECEIPT_SCHEMA), encoding="ascii")
+                Path(workdir, "schema.json").write_text(json.dumps(schema or RECEIPT_SCHEMA), encoding="ascii")
                 if image is not None:
                     Path(workdir, "receipt.jpg").write_bytes(image)
                 try:

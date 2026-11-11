@@ -69,6 +69,8 @@ go to Google under the terms of the signed-in account. Free personal use may let
 improve its products. `agy` also keeps a local conversation history under `~/.gemini/antigravity-cli`
 on that machine; it holds the same text and is not covered by the app's cleanup.
 Each item takes roughly 5-20 seconds; `EXPENSE_RECEIPT_DAILY_LIMIT` caps the photos.
+Category suggestions for new payees use the same `agy` (one extra call per unknown payee, 5-20 seconds):
+only the payee name, the direction and your category names are sent. `EXPENSE_CATEGORY_DAILY_LIMIT` caps them.
 
 Slip photos from the phone (Android app 1.5): the owner picks albums (for example Screenshots) on the
 Phone notifications and photos page. The app sends every new picture from those albums to
