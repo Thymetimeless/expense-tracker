@@ -15,13 +15,13 @@
         <details>
           <summary>
             <span class="swatch" style="background: {{ g.color }};"></span>
-            <span class="legend-name">{{ g.name }}</span>
+            <span class="legend-name">{{ g.name|cap }}</span>
             <span class="legend-pct">{{ g.pct }}%</span>
             <span class="num">{{ g.total|money }}</span>
           </summary>
           {% if g.children %}
           <ul class="legend-children">
-            {% for c in g.children %}<li><span>{{ c.name }}</span><span class="num">{{ c.total|money }}</span></li>{% endfor %}
+            {% for c in g.children %}<li><span>{{ c.name|cap }}</span><span class="num">{{ c.total|money }}</span></li>{% endfor %}
           </ul>
           {% endif %}
         </details>
@@ -36,9 +36,9 @@
 {% endmacro %}
 {% block content %}
 <div class="monthnav">
-  <a href="/stats?month={{ prev_month }}&amp;span={{ span }}" aria-label="Previous month">&larr;</a>
-  <h1>{% if span == 1 %}{{ month }}{% else %}{{ range_start }} to {{ month }}{% endif %}</h1>
-  {% if next_month %}<a href="/stats?month={{ next_month }}&amp;span={{ span }}" aria-label="Next month">&rarr;</a>{% else %}<span></span>{% endif %}
+  <a href="/stats?month={{ prev_month }}&amp;span={{ span }}" aria-label="Previous month">&lsaquo; {{ prev_month|month_label(true) }}</a>
+  <h1>{% if span == 1 %}{{ month|month_label }}{% else %}{{ range_start|month_label }} to {{ month|month_label }}{% endif %}</h1>
+  {% if next_month %}<a href="/stats?month={{ next_month }}&amp;span={{ span }}" aria-label="Next month">{{ next_month|month_label(true) }} &rsaquo;</a>{% else %}<span></span>{% endif %}
 </div>
 
 <nav class="spans" aria-label="Period length">
@@ -48,7 +48,7 @@
   {% endfor %}
 </nav>
 
-<section class="summary" aria-label="Period summary">
+<section class="summary three" aria-label="Period summary">
   <div><span class="label">Income</span><span class="num in">{{ totals.income|money }}</span></div>
   <div><span class="label">Expense</span><span class="num out">{{ totals.expense|money }}</span></div>
   <div><span class="label">Net</span><span class="num">{{ totals.net|money }}</span></div>
@@ -74,16 +74,22 @@
 <section class="card stack" aria-label="Last 12 months">
   <h2>Last 12 months</h2>
   <p class="hint"><span class="swatch in-bg"></span> Income &nbsp; <span class="swatch out-bg"></span> Expense</p>
+  {# Months before the first activity are left out; empty months after it stay, so gaps remain visible. #}
+  {% set ns = namespace(started=false) %}
   <ul class="bars">
     {% for m in months %}
+    {% if m.income or m.expense %}{% set ns.started = true %}{% endif %}
+    {% if ns.started %}
     <li>
-      <a class="bar-month" href="/stats?month={{ m.month }}">{{ m.month }}</a>
+      <a class="bar-month" href="/stats?month={{ m.month }}">{{ m.month|month_label }}</a>
       <div class="bar-pair">
         <div class="bar-track"><div class="bar-fill in-bg" style="width: {{ m.income_pct }}%;"></div><span class="num">{{ m.income|money }}</span></div>
         <div class="bar-track"><div class="bar-fill out-bg" style="width: {{ m.expense_pct }}%;"></div><span class="num">{{ m.expense|money }}</span></div>
       </div>
     </li>
+    {% endif %}
     {% endfor %}
   </ul>
+  {% if not ns.started %}<p class="empty">No entries in the last 12 months.</p>{% endif %}
 </section>
 {% endblock %}

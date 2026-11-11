@@ -1,16 +1,18 @@
 {% extends "base.html" %}
+{% from "base.html" import icon %}
 {% block title %}More | Expenses{% endblock %}
 {% block content %}
 <h1>More</h1>
 <ul class="morelist">
-  <li><a href="/receipt"><strong>Receipt photo</strong><span class="meta">Read a receipt or payment slip</span></a></li>
-  <li><a href="/import"><strong>Import a statement</strong><span class="meta">CSV or Excel from your bank or card</span></a></li>
-  <li><a href="/recurring"><strong>Recurring entries</strong><span class="meta">Rent, subscriptions, salary</span></a></li>
-  <li><a href="/devices"><strong>Phone notifications</strong><span class="meta">Apps whose notifications are forwarded</span></a></li>
-  <li><a href="/categories"><strong>Categories</strong><span class="meta">Add, rename, move or hide</span></a></li>
+  <li><a href="/entries"><span class="ic">{{ icon('entries') }}</span><span class="t">All entries<span class="meta">Search and filter by month</span></span></a></li>
+  <li><a href="/receipt"><span class="ic">{{ icon('receipt') }}</span><span class="t">Receipt photo<span class="meta">Read a receipt or payment slip</span></span></a></li>
+  <li><a href="/import"><span class="ic">{{ icon('import') }}</span><span class="t">Import a statement<span class="meta">CSV or Excel from your bank or card</span></span></a></li>
+  <li><a href="/recurring"><span class="ic">{{ icon('recurring') }}</span><span class="t">Recurring entries<span class="meta">Rent, subscriptions, salary</span></span></a></li>
+  <li><a href="/devices"><span class="ic">{{ icon('phone') }}</span><span class="t">Phone notifications and photos<span class="meta">Apps and photo albums the phone sends</span></span></a></li>
+  <li><a href="/categories"><span class="ic">{{ icon('categories') }}</span><span class="t">Categories<span class="meta">Add, rename, move or hide</span></span></a></li>
 </ul>
-<form method="post" action="/logout" class="stack">
+<form method="post" action="/logout" class="stack" onsubmit="return confirm('Log out?');">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <button type="submit" class="btn">Log out ({{ username }})</button>
+  <button type="submit" class="btn btn-ghost btn-danger">Log out ({{ username }})</button>
 </form>
 {% endblock %}

@@ -84,6 +84,63 @@ def _migration_categories(conn: sqlite3.Connection) -> None:
 
 
 # Append new migrations to the end. Never edit or reorder existing ones.
+def _migration_photos(conn: sqlite3.Connection) -> None:
+    """Slip photos from the phone: an allow-list of albums, and 'photo' as a third kind of source item.
+
+    SQLite cannot change a CHECK in place, so source_items is rebuilt the documented way (foreign keys off,
+    copy, drop, rename). Entries and entry_sources keep pointing at it by name."""
+    conn.executescript(
+        """
+        PRAGMA foreign_keys = OFF;
+        BEGIN;
+        CREATE TABLE photo_albums (
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            album TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, album)
+        );
+        CREATE TABLE source_items_new (
+            id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            account_id INTEGER REFERENCES mail_accounts(id),
+            source_type TEXT NOT NULL CHECK (source_type IN ('email', 'notification', 'photo')),
+            external_id TEXT NOT NULL,
+            message_id TEXT,
+            content_hash TEXT,
+            sender_domain TEXT,
+            subject TEXT,
+            received_at TEXT NOT NULL,
+            prefilter_result TEXT NOT NULL
+                CHECK (prefilter_result IN ('passed', 'ignored', 'dropped_sensitive')),
+            prefilter_rule TEXT,
+            decision TEXT NOT NULL
+                CHECK (decision IN ('created', 'matched', 'pending', 'not_receipt', 'ignored',
+                                    'dropped_sensitive', 'duplicate_content', 'error', 'discarded', 'saved')),
+            extraction_json TEXT,
+            entry_id TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            purge_after TEXT,
+            UNIQUE (account_id, external_id)
+        );
+        INSERT INTO source_items_new (id, user_id, account_id, source_type, external_id, message_id, content_hash,
+            sender_domain, subject, received_at, prefilter_result, prefilter_rule, decision, extraction_json,
+            entry_id, error, created_at, purge_after)
+        SELECT id, user_id, account_id, source_type, external_id, message_id, content_hash,
+            sender_domain, subject, received_at, prefilter_result, prefilter_rule, decision, extraction_json,
+            entry_id, error, created_at, purge_after FROM source_items;
+        DROP TABLE source_items;
+        ALTER TABLE source_items_new RENAME TO source_items;
+        CREATE INDEX idx_source_user_hash ON source_items (user_id, content_hash);
+        CREATE INDEX idx_source_user_created ON source_items (user_id, created_at);
+        COMMIT;
+        PRAGMA foreign_keys = ON;
+        """
+    )
+    if conn.execute("PRAGMA foreign_key_check").fetchall():
+        raise RuntimeError("Rebuilding source_items broke a foreign key.")
+
+
 MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     """
     CREATE TABLE entries (
@@ -250,6 +307,25 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     """,
     # Device tokens are gone: the Android app signs in with the user's name and password like the website.
     "DROP TABLE device_tokens;",
+    # Category suggestions: remembered "payee -> category" rules, and where an entry's category came from.
+    """
+    ALTER TABLE entries ADD COLUMN category_source TEXT;
+    CREATE TABLE category_rules (
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        direction TEXT NOT NULL CHECK (direction IN ('income', 'expense')),
+        pattern TEXT NOT NULL,
+        category_id INTEGER REFERENCES categories(id),
+        source TEXT NOT NULL CHECK (source IN ('ai', 'owner')),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, direction, pattern)
+    );
+    """,
+    # A refund and the payment it reverses point at each other and stop counting in income and expense.
+    """
+    ALTER TABLE entries ADD COLUMN offset_with TEXT;
+    CREATE INDEX idx_entries_offset ON entries (offset_with);
+    """,
+    _migration_photos,
 ]
 
 

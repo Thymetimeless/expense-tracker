@@ -78,7 +78,7 @@ def test_a_receipt_creates_a_pending_entry_with_its_evidence(conn):
     assert channel == "email" and meta["Sender domain"] == "shop.example.com" and "245.00" in text
 
 
-def test_otp_mail_never_reaches_claude(conn):
+def test_otp_mail_never_reaches_the_reader(conn):
     fake = FakeText()
     assert run(conn, fake, "Your code", "Your OTP is 482913.") == "dropped_sensitive"
     assert fake.texts == [] and one(conn, "SELECT COUNT(*) n FROM entries")["n"] == 0
@@ -86,7 +86,7 @@ def test_otp_mail_never_reaches_claude(conn):
     assert source["decision"] == "dropped_sensitive" and source["purge_after"] and source["extraction_json"] is None
 
 
-def test_marketing_is_ignored_without_calling_claude(conn):
+def test_marketing_is_ignored_without_calling_the_reader(conn):
     fake = FakeText()
     assert run(conn, fake, "Weekend sale", "50% off everything") == "ignored"
     assert fake.texts == []

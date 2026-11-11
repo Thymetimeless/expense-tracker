@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -110,6 +111,32 @@ def save_preset(conn: sqlite3.Connection, user_id: int, name: str, mapping: stat
 
 # ---- running ----------------------------------------------------------------------------------
 
+REFUND_WINDOW_DAYS = 45  # a card refund can arrive weeks after the payment (31 days seen)
+
+
+_ACCOUNT_PREFIX = re.compile(r"^([A-Z]+\d{4})\d{8}")  # "KPLUS1234" in KPLUS123420260820...
+
+
+def _original_of(conn: sqlite3.Connection, user_id: int, row: statement.ParsedRow) -> str | None:
+    """The latest unmatched expense of the same amount, up to REFUND_WINDOW_DAYS before the refund.
+    A reference that names its account (PDF statements) limits the match to payments of that account."""
+    account = _ACCOUNT_PREFIX.match(dedupe.normalize_txn_ref(row.ref) or "")
+    prefix = (row.refund_of or "").replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    found = conn.execute(
+        "SELECT id FROM entries WHERE user_id = ? AND direction = 'expense' AND amount_minor = ? "
+        "AND status != 'rejected' AND offset_with IS NULL AND occurred_on BETWEEN ? AND ? "
+        "AND counterparty LIKE ? ESCAPE '!' AND txn_ref LIKE ? ORDER BY occurred_on DESC, created_at DESC LIMIT 1",
+        (
+            user_id,
+            row.amount_minor,
+            (row.occurred_on - timedelta(days=REFUND_WINDOW_DAYS)).isoformat(),
+            row.occurred_on.isoformat(),
+            prefix + "%",
+            (account.group(1) if account else "") + "%",
+        ),
+    ).fetchone()
+    return found["id"] if found else None
+
 
 def run_import(
     conn: sqlite3.Connection,
@@ -122,7 +149,7 @@ def run_import(
     """Create entries from the batch's table. Commits, drops the raw rows and returns the counts."""
     if parsed is None:
         parsed = statement.apply_mapping(table_of(batch), mapping, today)
-    created = flagged = duplicates = 0
+    created = flagged = duplicates = offset = 0
     for row in parsed.rows:
         candidate = dedupe.Candidate(
             direction=row.direction,
@@ -130,12 +157,12 @@ def run_import(
             occurred_on=row.occurred_on,
             txn_ref=dedupe.normalize_txn_ref(row.ref),
         )
-        verdict = dedupe.classify(conn, user_id, candidate)
+        verdict = dedupe.classify(conn, user_id, candidate, same_batch=batch["id"])
         if verdict.action == "duplicate":
             duplicates += 1
             continue
         flag = verdict.action == "review" or verdict.possible_duplicate
-        entries.add_entry(
+        entry_id = entries.add_entry(
             conn,
             user_id,
             direction=row.direction,
@@ -149,12 +176,18 @@ def run_import(
         )
         created += 1
         flagged += 1 if flag else 0
+        if row.refund_of is not None and (original := _original_of(conn, user_id, row)):
+            conn.execute("UPDATE entries SET offset_with = ? WHERE id = ?", (original, entry_id))
+            conn.execute("UPDATE entries SET offset_with = ? WHERE id = ?", (entry_id, original))
+            offset += 1
 
     result = {
         "created": created,
         "flagged": flagged,
         "duplicates": duplicates,
         "skipped": len(parsed.skipped),
+        "left_out": parsed.left_out,
+        "offset": offset,
         "skipped_examples": [f"line {line}: {reason}" for line, reason in parsed.skipped[:10]],
     }
     conn.execute(

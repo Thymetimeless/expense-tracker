@@ -1,6 +1,9 @@
 {% extends "base.html" %}
+{% from "base.html" import icon %}
 {% block title %}Log in{% endblock %}
 {% block content %}
+<div style="max-width: 400px; margin: 6vh auto 0;">
+<div class="brand-line"><span class="logo">{{ icon('logo') }}</span>Expenses</div>
 <h1>Log in</h1>
 {% if not configured %}
   <p class="error">No users exist yet. On the server run <code>python -m app.users add NAME</code>.</p>
@@ -10,11 +13,13 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>Username
     <input type="text" name="username" autocomplete="username" autocapitalize="none"
-           maxlength="64" required autofocus>
+           maxlength="64" required value="{{ typed_username or '' }}"{% if not typed_username %} autofocus{% endif %}>
   </label>
   <label>Password
-    <input type="password" name="password" autocomplete="current-password" required>
+    <input type="password" name="password" autocomplete="current-password" required{% if typed_username %} autofocus{% endif %}>
   </label>
+  <label class="check"><input type="checkbox" onchange="this.form.password.type = this.checked ? 'text' : 'password'"> Show password</label>
   <button type="submit" class="btn btn-primary">Log in</button>
 </form>
+</div>
 {% endblock %}

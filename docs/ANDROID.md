@@ -28,6 +28,26 @@ tokens.
 
 The phone must be connected to Tailscale to reach the server.
 
+## Reading slip photos from the gallery
+
+1. Open **More, Phone notifications and photos** and add the albums to watch under **Photo albums**
+   (the page lists this phone's albums when it is open in the app; start with Screenshots and the album your
+   bank app saves slips to).
+2. The app asks once for access to pictures ("Allow all", because Android 14's "selected photos" mode cannot
+   watch for new ones). If you refuse, a "Allow access to photos" notification opens the app settings.
+3. The app wakes when a new picture appears (and every six hours as a backup). On the first run it looks a
+   week back, at most 30 pictures. Every new picture in the chosen albums is sent, so choose albums that hold
+   mostly slips. There is no filtering or text recognition on the phone (it cannot read Thai): the tracker's
+   reader makes the real decision.
+4. Each picture is shrunk to 1568 pixels and sent to the tracker, which reads it and either creates an entry
+   that waits in Review (badge "Slip photo") or forgets it. A picture that is not a slip is remembered by
+   its hash only, so it is never read twice. The tracker keeps no picture.
+5. A picture the tracker cannot read right now (reader busy or failing, daily cap `EXPENSE_PHOTO_DAILY_LIMIT`
+   reached, phone offline) stays queued on the phone and is retried.
+
+Pictures in other albums never leave the phone. A slip shows names, account numbers and amounts, and the
+reader sends it to Google (see the privacy note in the README).
+
 Each forwarded notification is read, checked against your existing entries with the same duplicate rule as
 mail, and waits in Review. One-time codes are dropped on the server and card numbers are removed before
 reading. Notifications the server cannot take yet (phone offline, reader down) are queued on the phone and
@@ -44,6 +64,11 @@ All of them need the signed-in session cookie and answer `401` `{"error": "Not s
   `503` reading not enabled for this user.
 - `GET /api/notifications/apps` returns `{"packages": [...]}`, the apps this user allowed. The app forwards
   only these.
+- `GET /api/photos/albums` returns `{"albums": [...]}`, the albums this user allowed.
+- `POST /api/photos` with a multipart body (`file`, `album`, `taken_at`) and the header `X-Expense-App: 1`.
+  The tracker answers after reading the picture: `200` `{"status": "created" | "matched" | "not_receipt" |
+  "pending" | "seen" | "ignored"}`, `401` not signed in, `413`/`422` unusable picture, `415` no app header,
+  `429` daily cap, `502`/`503` reader trouble (the phone retries).
 - `GET /api/app/latest` and `GET /api/app/download` serve the newest app release (below).
 
 ## App updates

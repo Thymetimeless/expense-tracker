@@ -22,6 +22,18 @@ def add(client, **overrides):
     return client.post("/add", data=data, follow_redirects=False)
 
 
+def test_display_polish_on_home_and_entries(authed):
+    # Thai payee that starts with a leading vowel: the avatar must show the consonant, not the lone vowel.
+    assert add(authed, counterparty="เซเว่น", category="food").status_code == 303
+    month = config.today().strftime("%Y-%m")
+    home = authed.get("/").text
+    assert 'aria-hidden="true">ซ</span>' in home
+    assert "&middot; Food" in home and "&middot; food" not in home  # lowercase seed category shown capitalised
+    assert f"{config.today():%b} {config.today().year}" in home  # "Nov 2026", not "2026-11"
+    entries = authed.get(f"/entries?month={month}").text
+    assert "Today &middot;" not in entries.split("daygroup", 1)[1]  # day header already says Today
+
+
 def rows(db_file):
     conn = db.connect(db_file)
     try:

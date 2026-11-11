@@ -41,9 +41,11 @@ class Verdict:
     candidate_ids: list[str] = field(default_factory=list)
 
 
-def classify(conn: sqlite3.Connection, user_id: int, new: Candidate) -> Verdict:
+def classify(conn: sqlite3.Connection, user_id: int, new: Candidate, same_batch: str | None = None) -> Verdict:
+    """`same_batch`: an import being run. Rows of that import that carry a different reference are
+    other payments of the same amount (six 29.00 coffees in one day), so they are not "similar"."""
     rows = conn.execute(
-        "SELECT id, occurred_on, occurred_on_estimated, txn_ref FROM entries "
+        "SELECT id, occurred_on, occurred_on_estimated, txn_ref, import_batch_id FROM entries "
         "WHERE user_id = ? AND direction = ? AND amount_minor = ? AND status != 'rejected' "
         "AND occurred_on BETWEEN ? AND ? ORDER BY created_at",
         (
@@ -64,6 +66,8 @@ def classify(conn: sqlite3.Connection, user_id: int, new: Candidate) -> Verdict:
         if same_day and exact_dates and both_refs and new.txn_ref == row["txn_ref"]:
             return Verdict("duplicate", entry_id=row["id"])
         undecidable = not both_refs or not exact_dates
+        if not undecidable and same_batch and row["import_batch_id"] == same_batch:
+            continue
         (review_ids if undecidable else near_ids).append(row["id"])
 
     if review_ids:

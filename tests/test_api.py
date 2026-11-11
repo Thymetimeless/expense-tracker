@@ -1,0 +1,172 @@
+from datetime import timedelta
+
+from fastapi.testclient import TestClient
+
+from app import config, db
+from app.main import create_app
+from tests.conftest import OTHER_PASSWORD, PASSWORD
+
+
+def sign_in(client, username="alice", password=PASSWORD):
+    response = client.post("/api/login", json={"username": username, "password": password})
+    assert response.status_code == 200, response.text
+    return {"X-CSRF": response.json()["csrf"]}
+
+
+def entry(**overrides):
+    body = {
+        "direction": "expense",
+        "amount": "245.50",
+        "occurred_on": config.today().isoformat(),
+        "counterparty": "Cafe",
+        "category": "food",
+        "note": "",
+    }
+    body.update(overrides)
+    return body
+
+
+def test_everything_needs_a_session(client):
+    for path in ("/api/me", "/api/home", "/api/entries", "/api/review", "/api/stats", "/api/categories"):
+        response = client.get(path)
+        assert response.status_code == 401, path
+        assert response.json() == {"detail": "Not signed in."}
+
+
+def test_login_errors_and_session(client):
+    assert client.post("/api/login", json={"username": "alice", "password": "nope"}).status_code == 401
+    assert client.post("/api/login", json={"username": "ghost", "password": "nope"}).status_code == 401
+    headers = sign_in(client)
+    me = client.get("/api/me").json()
+    assert me["username"] == "alice" and me["csrf"] == headers["X-CSRF"] and me["pending_count"] == 0
+    # the same cookie also opens the web pages
+    assert client.get("/", follow_redirects=False).status_code == 200
+
+
+def test_login_is_rate_limited_like_the_web_form(client):
+    for _ in range(10):
+        client.post("/api/login", json={"username": "alice", "password": "nope"})
+    assert client.post("/api/login", json={"username": "alice", "password": PASSWORD}).status_code == 429
+
+
+def test_changes_need_the_csrf_header(client):
+    sign_in(client)
+    assert client.post("/api/entries", json=entry()).status_code == 403
+    assert client.post("/api/entries", json=entry(), headers={"X-CSRF": "wrong"}).status_code == 403
+    assert client.post("/api/logout").status_code == 403
+
+
+def test_add_list_edit_delete(client):
+    headers = sign_in(client)
+    saved = client.post("/api/entries", json=entry(), headers=headers)
+    assert saved.status_code == 200 and saved.json()["duplicate"] is False
+    assert client.post("/api/entries", json=entry(), headers=headers).json()["duplicate"] is True
+
+    listing = client.get("/api/entries").json()
+    assert listing["count"] == 2 and listing["expense"] == 49100 and listing["income"] == 0
+    row = listing["days"][0]["rows"][0]
+    assert row["amount_minor"] == 24550 and row["category"] == "food" and row["status"] == "confirmed"
+
+    assert client.get("/api/entries", params={"q": "nothing like it"}).json()["count"] == 0
+    assert client.get("/api/entries", params={"direction": "income"}).json()["count"] == 0
+
+    edited = client.put(f"/api/entries/{row['id']}", json=entry(amount="10.00", counterparty="Tea"), headers=headers)
+    assert edited.status_code == 200 and edited.json()["amount_minor"] == 1000 and edited.json()["counterparty"] == "Tea"
+
+    assert client.delete(f"/api/entries/{row['id']}", headers=headers).status_code == 200
+    assert client.get(f"/api/entries/{row['id']}").status_code == 404
+    assert client.delete(f"/api/entries/{row['id']}", headers=headers).status_code == 404
+    assert client.get("/api/entries").json()["count"] == 1
+
+
+def test_bad_input_is_a_400_with_the_same_messages_as_the_form(client):
+    headers = sign_in(client)
+    assert client.post("/api/entries", json=entry(amount="abc"), headers=headers).status_code == 400
+    assert client.post("/api/entries", json=entry(direction="x"), headers=headers).status_code == 400
+    future = (config.today() + timedelta(days=30)).isoformat()
+    response = client.post("/api/entries", json=entry(occurred_on=future), headers=headers)
+    assert response.status_code == 400 and response.json()["detail"] == "Date cannot be in the future."
+    assert client.get("/api/entries").json()["count"] == 0
+
+
+def test_home_and_stats_use_confirmed_entries_only(client, db_file):
+    headers = sign_in(client)
+    client.post("/api/entries", json=entry(amount="100.00"), headers=headers)
+    client.post("/api/entries", json=entry(direction="income", amount="1000.00", counterparty="Pay", category="salary"), headers=headers)
+    conn = db.connect(db_file)
+    uid = conn.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+    from app import entries
+
+    entries.add_entry(
+        conn, uid, direction="expense", amount_minor=99900, occurred_on=config.today(), counterparty="Maybe", status="pending_review"
+    )
+    conn.commit()
+    conn.close()
+
+    home = client.get("/api/home").json()
+    assert home["income"] == 100000 and home["expense"] == 10000 and home["net"] == 90000
+    assert home["pending_count"] == 1 and home["confirmable_count"] == 1 and home["kept"] == 90
+    assert [r["counterparty"] for r in home["recent"]][0] in ("Maybe", "Pay", "Cafe")
+    assert home["breakdown"]["groups"][0]["name"] == "food" and len(home["months"]) == 6
+
+    stats = client.get("/api/stats", params={"span": 3}).json()
+    assert stats["span"] == 3 and stats["totals"]["net"] == 90000 and len(stats["months"]) == 12
+    assert stats["income"]["groups"][0]["name"] == "salary"
+    assert client.get("/api/stats", params={"span": 7}).json()["span"] == 1  # same fallback as the page
+
+
+def test_review_confirm_reject_merge_and_confirm_all(client, db_file):
+    headers = sign_in(client)
+    client.post("/api/entries", json=entry(amount="50.00", counterparty="Shop"), headers=headers)
+    conn = db.connect(db_file)
+    uid = conn.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+    from app import entries
+
+    ids = [
+        entries.add_entry(conn, uid, direction="expense", amount_minor=n, occurred_on=config.today(), counterparty=name,
+                          status="pending_review", dedupe_flag=flag)
+        for n, name, flag in ((1000, "A", "none"), (2000, "B", "none"), (3000, "C", "none"), (5000, "Dup", "possible_duplicate"))
+    ]
+    conn.commit()
+    conn.close()
+
+    queue = client.get("/api/review").json()
+    assert len(queue["pending"]) == 4 and queue["confirmable_count"] == 3
+    dup = next(p for p in queue["pending"] if p["entry"]["counterparty"] == "Dup")
+    assert dup["entry"]["possible_duplicate"] is True and dup["similar"][0]["counterparty"] == "Shop"
+
+    assert client.post(f"/api/entries/{ids[0]}/confirm", headers=headers).status_code == 200
+    assert client.post(f"/api/entries/{ids[0]}/confirm", headers=headers).status_code == 404  # no longer pending
+    assert client.post(f"/api/entries/{ids[1]}/reject", headers=headers).status_code == 200
+    assert client.post(f"/api/entries/{ids[3]}/merge", json={"target": dup["similar"][0]["id"]}, headers=headers).status_code == 200
+    assert client.post(f"/api/entries/{ids[2]}/merge", json={"target": "missing"}, headers=headers).status_code == 404
+    assert client.post("/api/review/confirm-all", headers=headers).json() == {"confirmed": 1}
+    assert client.get("/api/review").json()["pending"] == []
+    assert client.get("/api/me").json()["pending_count"] == 0
+
+
+def test_users_cannot_see_each_others_data(client, db_file):
+    headers = sign_in(client)
+    saved = client.post("/api/entries", json=entry(), headers=headers)
+    assert saved.status_code == 200
+    entry_id = client.get("/api/entries").json()["days"][0]["rows"][0]["id"]
+
+    with TestClient(create_app(db_file)) as bob:
+        bob_headers = sign_in(bob, "bob", OTHER_PASSWORD)
+        assert bob.get("/api/entries").json()["count"] == 0
+        assert bob.get(f"/api/entries/{entry_id}").status_code == 404
+        assert bob.put(f"/api/entries/{entry_id}", json=entry(), headers=bob_headers).status_code == 404
+        assert bob.delete(f"/api/entries/{entry_id}", headers=bob_headers).status_code == 404
+        assert bob.post(f"/api/entries/{entry_id}/confirm", headers=bob_headers).status_code == 404
+
+
+def test_categories_tree_and_logout(client):
+    headers = sign_in(client)
+    groups = client.get("/api/categories").json()["groups"]
+    names = [g["name"] for g in groups]
+    assert "food" in names and "salary" in names
+    food = next(g for g in groups if g["name"] == "food")
+    assert food["direction"] == "expense" and any(c["name"] == "groceries" for c in food["children"])
+    assert set(food) == {"id", "name", "direction", "children"}  # no internal columns leak out
+    assert client.post("/api/logout", headers=headers).status_code == 200
+    assert client.get("/api/me").status_code == 401

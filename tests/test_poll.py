@@ -145,7 +145,7 @@ def test_main_does_nothing_without_secrets_or_when_switched_off(tmp_path, monkey
     secrets = tmp_path / "mail.json"
     secrets.write_text(json.dumps({"accounts": []}))
     monkeypatch.setenv("EXPENSE_MAIL_SECRETS", str(secrets))
-    monkeypatch.delenv("EXPENSE_CLAUDE_ENABLED", raising=False)
+    monkeypatch.delenv("EXPENSE_READER_ENABLED", raising=False)
     assert poll_mail.main() == 0
     assert "switched off" in capsys.readouterr().err
     assert not (tmp_path / "x.db").exists()  # nothing was touched

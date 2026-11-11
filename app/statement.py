@@ -15,6 +15,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 MAX_BYTES = 5 * 1024 * 1024
+OWN_TRANSFER = "own transfer"  # cell value that makes apply_mapping leave a row out
+REFUND_OF = "refund of:"  # cell prefix: this income reverses an earlier expense whose payee starts with the rest
 MAX_ROWS = 5000
 MAX_COLS = 30
 MAX_CELL = 300
@@ -99,17 +101,21 @@ def read_xlsx(data: bytes) -> list[list[str]]:
         workbook.close()
 
 
-def read_table(filename: str, data: bytes) -> list[list[str]]:
-    """Rows of cleaned text cells from a .csv or .xlsx upload."""
+def read_table(filename: str, data: bytes, password: str = "") -> list[list[str]]:
+    """Rows of cleaned text cells from a .csv, .xlsx or K PLUS / TrueMoney .pdf upload."""
     if len(data) > MAX_BYTES:
         raise StatementError("The file is larger than 5 MB.")
     name = (filename or "").lower()
-    if name.endswith(".xlsx") or data[:2] == b"PK":
+    if name.endswith(".pdf") or data[:5] == b"%PDF-":
+        from .statement_pdf import read_pdf
+
+        rows = read_pdf(data, password)
+    elif name.endswith(".xlsx") or data[:2] == b"PK":
         rows = read_xlsx(data)
     elif name.endswith((".csv", ".txt", ".tsv")):
         rows = read_csv(data)
     else:
-        raise StatementError("Use a .csv or .xlsx file.")
+        raise StatementError("Use a .csv, .xlsx or .pdf file.")
     if len(rows) < 1:
         raise StatementError("The file has no rows.")
     width = max(len(r) for r in rows)
@@ -305,12 +311,14 @@ class ParsedRow:
     amount_minor: int
     description: str | None
     ref: str | None
+    refund_of: str | None = None  # payee prefix of the expense this row reverses (a refund), else None
 
 
 @dataclass
 class ParseResult:
     rows: list[ParsedRow] = field(default_factory=list)
     skipped: list[tuple[int, str]] = field(default_factory=list)  # (line number, reason)
+    left_out: int = 0  # own transfers: money moved between the owner's own accounts, not income or expense
 
 
 def _cell(row: list[str], index: int | None) -> str:
@@ -323,6 +331,10 @@ def apply_mapping(table: list[list[str]], mapping: Mapping, today: date) -> Pars
     latest = today + timedelta(days=1)
     for offset, row in enumerate(table[start:]):
         line = start + offset + 1
+        if OWN_TRANSFER in row:  # set by the PDF readers; such a row has no amount columns
+            result.left_out += 1
+            continue
+        flag = row[-1] if row and row[-1].lower().startswith(REFUND_OF) else ""
         when = parse_date(_cell(row, mapping.date_col), mapping.date_order)
         if when is None:
             result.skipped.append((line, "date not recognised"))
@@ -356,5 +368,6 @@ def apply_mapping(table: list[list[str]], mapping: Mapping, today: date) -> Pars
 
         description = _cell(row, mapping.description_col)[:200] or None
         ref = _cell(row, mapping.ref_col) or None
-        result.rows.append(ParsedRow(line, when, direction, minor, description, ref))
+        refund_of = flag[len(REFUND_OF):].strip() if flag and direction == "income" else None
+        result.rows.append(ParsedRow(line, when, direction, minor, description, ref, refund_of))
     return result

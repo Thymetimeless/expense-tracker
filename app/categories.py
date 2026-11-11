@@ -206,3 +206,17 @@ def move(conn: sqlite3.Connection, user_id: int, category_id: int, parent_id: in
         raise ValueError("A sub-category must be the same type (income or expense) as its parent.")
     conn.execute("UPDATE categories SET parent_id = ? WHERE id = ?", (parent_id, category_id))
     conn.commit()
+
+
+def delete(conn: sqlite3.Connection, user_id: int, category_id: int) -> None:
+    """Remove a category that nothing uses. Used ones must be hidden instead, so history stays intact."""
+    row = get(conn, user_id, category_id)
+    if conn.execute("SELECT 1 FROM categories WHERE parent_id = ? LIMIT 1", (category_id,)).fetchone():
+        raise ValueError("Delete or move its sub categories first.")
+    used = conn.execute("SELECT 1 FROM entries WHERE category_id = ? LIMIT 1", (category_id,)).fetchone()
+    used = used or conn.execute("SELECT 1 FROM recurring_rules WHERE category_id = ? LIMIT 1", (category_id,)).fetchone()
+    if used:
+        raise ValueError(f"'{row['name']}' is used by entries or recurring rules. Hide it instead.")
+    conn.execute("DELETE FROM category_rules WHERE category_id = ?", (category_id,))
+    conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+    conn.commit()

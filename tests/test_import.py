@@ -81,7 +81,7 @@ def test_full_flow_creates_pending_entries(authed, db_file):
 def test_pending_rows_are_in_review_and_not_in_totals(authed):
     do_import(authed)
     assert "Grab" in authed.get("/review").text
-    summary = re.search(r'<section class="summary".*?</section>', authed.get("/?month=2026-11").text, re.S).group(0)
+    summary = re.search(r'<section class="summary".*?</section>', authed.get("/entries?month=2026-11").text, re.S).group(0)
     assert "30,000.00" not in summary and "120.00" not in summary
 
 
@@ -209,3 +209,178 @@ def test_unmapped_uploads_expire(authed, db_file):
     conn.close()
     authed.get("/import")
     assert rows(db_file, "SELECT COUNT(*) FROM import_batches WHERE id = ?", (batch,))[0][0] == 0
+
+
+# ---- PDF statements (K PLUS and TrueMoney) -----------------------------------------------------
+
+
+def test_pdf_upload_passes_the_password_on_and_never_stores_it(authed, db_file, monkeypatch):
+    from app import statement_pdf
+
+    seen = {}
+
+    def fake_read_pdf(data, password=""):
+        seen["password"] = password
+        return [
+            statement_pdf.HEADERS,
+            ["2026-11-05", "10:00", "Payment", "HOMEPRO", "120.00", "", "880.00", "KPLUS789020261105100000088000", ""],
+            ["2026-11-05", "10:05", "Direct Debit", "TRUE MONEY CO.,LTD", "", "", "830.00", "KPLUS789020261105100500083000",
+             statement_pdf.OWN_TRANSFER],
+            ["2026-11-06", "09:00", "Transfer Deposit", "SOMCHAI", "", "300.00", "1130.00", "KPLUS789020261106090000113000", ""],
+        ]  # fmt: skip
+
+    monkeypatch.setattr(statement_pdf, "read_pdf", fake_read_pdf)
+    page = authed.get("/import")
+    response = authed.post(
+        "/import",
+        data={"csrf": csrf_from(page.text), "password": "s3cret-pass"},
+        files={"file": ("STM.pdf", b"%PDF-1.4 fake")},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303 and seen["password"] == "s3cret-pass"
+    batch = batch_id_from(response)
+
+    mapping_page = authed.get(f"/import/{batch}").text  # the fixed header is mapped without any help
+    assert 'value="split"' in mapping_page
+    result = authed.post(
+        f"/import/{batch}/run",
+        data={
+            "csrf": csrf_from(mapping_page), "has_header": "1", "date_col": "0", "description_col": "3", "ref_col": "7",
+            "amount_mode": "split", "debit_col": "4", "credit_col": "5",
+        },
+        follow_redirects=False,
+    )  # fmt: skip
+    assert result.status_code == 303
+    got = rows(db_file, "SELECT direction, amount_minor, counterparty, txn_ref FROM entries ORDER BY occurred_on")
+    assert [(r[0], r[1], r[2]) for r in got] == [("expense", 12000, "HOMEPRO"), ("income", 30000, "SOMCHAI")]
+    stored = json.loads(rows(db_file, "SELECT result_json FROM import_batches")[0][0])
+    assert stored["left_out"] == 1 and stored["skipped"] == 0
+    assert "Own transfers left out" in authed.get(f"/import/{batch}/result").text
+    everything = " ".join(str(tuple(r)) for t in ("import_batches", "entries") for r in rows(db_file, f"SELECT * FROM {t}"))
+    assert "s3cret-pass" not in everything
+
+
+def test_pdf_errors_are_shown_on_the_upload_page(authed):
+    page = authed.get("/import")
+    response = authed.post(
+        "/import",
+        data={"csrf": csrf_from(page.text)},
+        files={"file": ("STM.pdf", b"%PDF-1.4 not really")},
+    )
+    assert response.status_code == 400 and "not a readable PDF" in response.text
+
+
+# ---- refunds cancel out with the payment they reverse ------------------------------------------
+
+REFUND = "refund of:Debit Card Spending"
+
+
+def pdf_table(monkeypatch, *body):
+    from app import statement_pdf
+
+    monkeypatch.setattr(statement_pdf, "read_pdf", lambda data, password="": [statement_pdf.HEADERS, *body])
+
+
+def pdf_row(day, kind, payee, out="", income="", ref="", flag=""):
+    return [day, "10:00", kind, payee, out, income, "0.00", ref, flag]
+
+
+def import_pdf(authed, monkeypatch, *body):
+    pdf_table(monkeypatch, *body)
+    page = authed.get("/import")
+    up = authed.post("/import", data={"csrf": csrf_from(page.text)}, files={"file": ("s.pdf", b"%PDF-1.4 x")}, follow_redirects=False)
+    batch = batch_id_from(up)
+    mapping_page = authed.get(f"/import/{batch}").text
+    form = {"csrf": csrf_from(mapping_page), "has_header": "1", "date_col": "0", "description_col": "3", "ref_col": "7",
+            "amount_mode": "split", "debit_col": "4", "credit_col": "5"}  # fmt: skip
+    assert authed.post(f"/import/{batch}/run", data=form, follow_redirects=False).status_code == 303
+    return batch
+
+
+def offsets(db_file):
+    return {r["counterparty"] + r["direction"]: r["offset_with"] for r in rows(db_file, "SELECT * FROM entries")}
+
+
+def test_a_refund_is_listed_and_cancels_out_with_its_payment(authed, db_file, monkeypatch):
+    batch = import_pdf(
+        authed, monkeypatch,
+        pdf_row("2026-08-20", "Debit Card Spending", "Debit Card Spending (EDC/E-Commerce)", out="55.00", ref="REF-R1"),
+        pdf_row("2026-08-20", "Error Correction", "Error Correction (EDC/E-Commerce)", income="55.00", ref="REF-R2", flag=REFUND),
+        pdf_row("2026-08-21", "Payment", "HOMEPRO", out="70.00", ref="REF-R3"),
+    )  # fmt: skip
+    got = {r["direction"]: r for r in rows(db_file, "SELECT * FROM entries WHERE amount_minor = 5500")}
+    assert got["income"]["offset_with"] == got["expense"]["id"] and got["expense"]["offset_with"] == got["income"]["id"]
+    assert [r["offset_with"] for r in rows(db_file, "SELECT * FROM entries WHERE counterparty = 'HOMEPRO'")] == [None]
+    result = json.loads(rows(db_file, "SELECT result_json FROM import_batches WHERE id = ?", (batch,))[0][0])
+    assert result["offset"] == 1
+    assert "Refunds matched to a payment" in authed.get(f"/import/{batch}/result").text
+    assert post_batch(authed, batch, "confirm").status_code == 303
+    month = authed.get("/entries?month=2026-08").text
+    summary = re.search(r'<section class="summary".*?</section>', month, re.S).group(0)
+    assert "55.00" not in summary and "70.00" in summary  # the pair is gone from the totals, the real payment stays
+    assert month.count('title="A refund and the payment it reverses cancel out"') == 2  # but both rows are listed
+
+
+def test_rejecting_the_payment_makes_the_refund_count_again(authed, db_file, monkeypatch):
+    batch = import_pdf(
+        authed, monkeypatch,
+        pdf_row("2026-08-20", "Debit Card Spending", "Debit Card Spending (EDC)", out="55.00", ref="REF-R1"),
+        pdf_row("2026-08-20", "Error Correction", "Error Correction (EDC)", income="55.00", ref="REF-R2", flag=REFUND),
+    )  # fmt: skip
+    post_batch(authed, batch, "confirm")
+    conn = db.connect(db_file)
+    conn.execute("UPDATE entries SET status = 'rejected' WHERE direction = 'expense'")
+    conn.commit()
+    conn.close()
+    summary = re.search(r'<section class="summary".*?</section>', authed.get("/entries?month=2026-08").text, re.S).group(0)
+    assert "55.00" in summary
+
+
+def test_refunds_without_a_real_match_stay_plain_income(authed, db_file, monkeypatch):
+    import_pdf(
+        authed, monkeypatch,
+        pdf_row("2026-06-01", "Debit Card Spending", "Debit Card Spending (EDC)", out="40.00", ref="REF-A1"),  # 60 days before
+        pdf_row("2026-08-01", "Debit Card Spending", "Debit Card Spending (EDC)", out="41.00", ref="REF-A2"),  # other amount
+        pdf_row("2026-08-01", "Payment", "Shop", out="42.00", ref="REF-A3"),  # not a card payment
+        pdf_row("2026-08-01", "Debit Card Spending", "Debit Card Spending (EDC)", out="43.00", ref="REF-A4"),
+        pdf_row("2026-08-02", "Error Correction", "Error Correction", income="40.00", ref="REF-B1", flag=REFUND),
+        pdf_row("2026-08-02", "Error Correction", "Error Correction", income="42.00", ref="REF-B2", flag=REFUND),
+        pdf_row("2026-08-02", "Error Correction", "Error Correction", income="44.00", ref="REF-B3", flag=REFUND),
+        pdf_row("2026-08-02", "Error Correction", "Error Correction", income="43.00", ref="REF-B4", flag=REFUND),
+        pdf_row("2026-08-03", "Error Correction", "Error Correction", income="43.00", ref="REF-B5", flag=REFUND),  # payment already used
+    )  # fmt: skip
+    matched = rows(db_file, "SELECT amount_minor, txn_ref FROM entries WHERE direction = 'income' AND offset_with IS NOT NULL")
+    assert [(r["amount_minor"], r["txn_ref"]) for r in matched] == [(4300, "REFB4")]  # only the 43.00 refund found a card payment
+    assert len(rows(db_file, "SELECT id FROM entries WHERE direction = 'income'")) == 5  # every refund is still listed
+
+
+def test_same_amount_payments_in_one_import_are_not_flagged_as_similar(authed, db_file, monkeypatch):
+    import_pdf(
+        authed, monkeypatch,
+        pdf_row("2026-08-23", "Debit Card Spending", "Coffee", out="29.00", ref="REF-C1"),
+        pdf_row("2026-08-23", "Debit Card Spending", "Coffee", out="29.00", ref="REF-C2"),
+        pdf_row("2026-08-24", "Debit Card Spending", "Coffee", out="29.00", ref="REF-C3"),
+    )  # fmt: skip
+    assert {r["dedupe_flag"] for r in rows(db_file, "SELECT dedupe_flag FROM entries")} == {"none"}
+
+
+def test_a_similar_payment_from_another_source_is_still_flagged(authed, db_file, monkeypatch):
+    conn = db.connect(db_file)
+    entries.add_entry(conn, user_id(db_file), direction="expense", amount_minor=2900, occurred_on=date(2026, 8, 23),
+                      counterparty="Coffee", txn_ref_raw="PHONE-NOTIF-1")  # fmt: skip
+    conn.commit()
+    conn.close()
+    import_pdf(authed, monkeypatch, pdf_row("2026-08-23", "Debit Card Spending", "Coffee", out="29.00", ref="REF-C1"))
+    flags = [r["dedupe_flag"] for r in rows(db_file, "SELECT dedupe_flag FROM entries WHERE import_batch_id IS NOT NULL")]
+    assert flags == ["possible_duplicate"]
+
+
+def test_a_refund_only_matches_payments_of_its_own_account(authed, db_file, monkeypatch):
+    import_pdf(
+        authed, monkeypatch,
+        pdf_row("2026-08-20", "Debit Card Spending", "Debit Card Spending (EDC)", out="55.00", ref="KPLUS123420260820100000100000"),
+        pdf_row("2026-08-21", "Debit Card Spending", "Debit Card Spending (EDC)", out="55.00", ref="KPLUS567820260821100000100000"),
+        pdf_row("2026-08-22", "Error Correction", "Error Correction (EDC)", income="55.00", ref="KPLUS123420260822100000100000", flag=REFUND),
+    )  # fmt: skip
+    pair = rows(db_file, "SELECT a.txn_ref AS refund, b.txn_ref AS payment FROM entries a JOIN entries b ON b.id = a.offset_with WHERE a.direction = 'income'")
+    assert [(r["refund"][:9], r["payment"][:9]) for r in pair] == [("KPLUS1234", "KPLUS1234")]  # not the newer 5678 payment

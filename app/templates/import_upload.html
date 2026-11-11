@@ -6,13 +6,21 @@
 
 <form method="post" action="/import" enctype="multipart/form-data" class="card stack">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label>Bank or card statement (.csv or .xlsx, up to 5 MB)
-    <input type="file" name="file" accept=".csv,.txt,.tsv,.xlsx" required>
+  <label>Bank or card statement (.csv, .xlsx or .pdf, up to 5 MB)
+    <input type="file" name="file" accept=".csv,.txt,.tsv,.xlsx,.pdf" required>
   </label>
-  <p class="hint">Next you choose which column is the date, the amount and so on. Nothing is saved until then.
-    Imported rows wait in Review, and rows that look like entries you already have are flagged.
-    The file itself is not kept.</p>
+  <label>PDF password (only for a PDF)
+    <input type="password" name="password" autocomplete="off" placeholder="Leave empty for CSV and Excel">
+  </label>
   <button type="submit" class="btn btn-primary">Upload</button>
+  <details class="fold">
+    <summary>How it works</summary>
+    <p class="hint">K PLUS and TrueMoney PDFs are recognised: every row is checked against the printed balance,
+      and moves between your own accounts (such as TrueMoney top-ups) are left out so nothing is counted twice.
+      For other files you choose which column is the date, the amount and so on. Nothing is saved until then.
+      Imported rows wait in Review, and rows that look like entries you already have are flagged.
+      Neither the file nor the password is kept.</p>
+  </details>
 </form>
 
 {% if batches %}

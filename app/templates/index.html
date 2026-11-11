@@ -1,50 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{{ month }} | Expenses{% endblock %}
+{% from "_rows.html" import entry_row %}
+{% block title %}{{ month|month_label }} | Expenses{% endblock %}
 {% block content %}
-{% set qs = ('&' ~ filter_qs) if filter_qs else '' %}
 <div class="monthnav">
-  <a href="/?month={{ prev_month }}{{ qs }}" aria-label="Previous month">&larr;</a>
-  <h1>{{ month }}</h1>
-  {% if next_month %}<a href="/?month={{ next_month }}{{ qs }}" aria-label="Next month">&rarr;</a>{% else %}<span></span>{% endif %}
+  <a href="/?month={{ prev_month }}" aria-label="Previous month">&lsaquo; {{ prev_month|month_label(true) }}</a>
+  <h1>{{ month|month_label }}</h1>
+  {% if next_month %}<a href="/?month={{ next_month }}" aria-label="Next month">{{ next_month|month_label(true) }} &rsaquo;</a>{% else %}<span></span>{% endif %}
 </div>
-
-<details class="filters card" {% if filters_active or filter_error %}open{% endif %}>
-  <summary>Search and filter{% if filters_active %} (on){% endif %}</summary>
-  <form method="get" action="/" class="stack">
-    <input type="hidden" name="month" value="{{ month }}">
-    <label>Search payee, note or category
-      <input type="text" name="q" maxlength="200" value="{{ filters.q }}">
-    </label>
-    <label>Category
-      <select name="category">
-        <option value="">Any category</option>
-        {% for g in categories %}
-        <optgroup label="{{ g.name }}">
-          {% if g.id %}<option value="{{ g.name }}" {% if filters.category|lower == g.name|lower %}selected{% endif %}>{{ g.name }} (all)</option>{% endif %}
-          {% for c in g.children %}<option value="{{ c.name }}" {% if filters.category|lower == c.name|lower %}selected{% endif %}>{{ g.name }} &rsaquo; {{ c.name }}</option>{% endfor %}
-        </optgroup>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Type
-      <select name="direction">
-        <option value="">Income and expense</option>
-        <option value="expense" {% if filters.direction == 'expense' %}selected{% endif %}>Expense</option>
-        <option value="income" {% if filters.direction == 'income' %}selected{% endif %}>Income</option>
-      </select>
-    </label>
-    <div class="row2">
-      <label>Min amount <input type="text" name="min_amount" inputmode="decimal" value="{{ filters.min_amount }}"></label>
-      <label>Max amount <input type="text" name="max_amount" inputmode="decimal" value="{{ filters.max_amount }}"></label>
-    </div>
-    {% if filter_error %}<p class="error" role="alert">{{ filter_error }}</p>{% endif %}
-    <div class="row2">
-      <button type="submit" class="btn btn-primary">Apply</button>
-      <a class="btn" href="/?month={{ month }}">Clear</a>
-    </div>
-  </form>
-</details>
-{% if filters_active %}<p class="hint">Showing filtered entries. The totals below cover only these entries.</p>{% endif %}
 
 {% if mail_problems %}
   <div class="error" role="alert">
@@ -53,38 +15,66 @@
   </div>
 {% endif %}
 {% if pending_count %}
-  <p class="flash"><a href="/review">{{ pending_count }} item{{ '' if pending_count == 1 else 's' }} waiting for your check</a></p>
+  <p class="alert"><a href="/review">{{ pending_count }} item{{ '' if pending_count == 1 else 's' }} waiting for your check</a></p>
 {% endif %}
 
-<section class="summary" aria-label="Month summary">
-  <div><span class="label">Income</span><span class="num in">{{ income|money }}</span></div>
-  <div><span class="label">Expense</span><span class="num out">{{ expense|money }}</span></div>
-  <div><span class="label">Net</span><span class="num">{{ net|money }}</span></div>
-  <div><span class="label">Spent today</span><span class="num">{{ spent_today|money }}</span></div>
+<section class="kpis" aria-label="Month summary">
+  <div class="kpi"><span class="label">INCOME</span><span class="num in">{{ income|money }}</span><small>{{ income_count }} entr{{ 'y' if income_count == 1 else 'ies' }}</small></div>
+  <div class="kpi"><span class="label">EXPENSE</span><span class="num out">{{ expense|money }}</span><small{% if expense_change is not none %} class="{{ 'up' if expense_change > 0 else 'down' }}"{% endif %}>{% if expense_change is none %}No earlier month{% else %}{{ '%+.1f'|format(expense_change) }}% vs last month{% endif %}</small></div>
+  <div class="kpi"><span class="label">NET</span><span class="num">{{ net|money }}</span><small>{% if kept is none %}No income yet{% else %}{{ kept }}% of income kept{% endif %}</small></div>
+  <div class="kpi"><span class="label">SPENT TODAY</span><span class="num">{{ spent_today|money }}</span><small>{{ spent_today_count }} confirmed</small></div>
 </section>
 
-{% if entries %}
-<ul class="entries">
-  {% for e in entries %}
-  <li>
-    <div class="main">
-      <span class="who">{{ e.counterparty or '(no payee)' }}</span>
-      <span class="meta">{{ e.occurred_on }}{% if e.category %} &middot; {{ e.category }}{% endif %}{% if e.status == 'pending_review' %} &middot; needs review{% endif %}</span>
-      {% if e.note %}<span class="meta">{{ e.note }}</span>{% endif %}
+<section class="card" aria-label="Recent entries">
+  <div class="chead">
+    <h2>Recent</h2><span class="grow"></span>
+    {% if confirmable_count %}
+    <form method="post" action="/review/confirm-all" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="btn btn-outline small">Confirm all {{ confirmable_count }}</button>
+    </form>
+    {% endif %}
+    <a class="link" href="/entries?month={{ month }}">View all</a>
+  </div>
+  {% if recent %}
+  <div>{% for e in recent %}{{ entry_row(e, '/', csrf) }}{% endfor %}</div>
+  {% else %}
+  <p class="empty">No entries this month. <a href="/add">Add one</a>.</p>
+  {% endif %}
+</section>
+
+<div class="cols">
+  <section class="card" aria-label="Spending by category">
+    <div class="chead"><h2>Spending by category</h2></div>
+    {% if breakdown.groups %}
+    <div class="donut-wrap">
+      <div class="donut" style="background: {{ gradient }};" role="img"
+           aria-label="Total {{ breakdown.total|money }}, largest {{ breakdown.groups[0].name }} {{ breakdown.groups[0].pct }}%">
+        <span class="donut-total">{{ breakdown.total|money }}</span>
+      </div>
+      <ul class="legend">
+        {% for g in breakdown.groups[:5] %}
+        <li><span class="payee"><span class="swatch" style="background: {{ g.color }};"></span><span class="legend-name">{{ g.name|cap }}</span><span class="legend-pct">{{ g.pct|round|int }}%</span><span class="num">{{ g.total|money }}</span></span></li>
+        {% endfor %}
+      </ul>
     </div>
-    <div class="side">
-      <span class="num {{ 'in' if e.direction == 'income' else 'out' }}">{{ '+' if e.direction == 'income' else '-' }}{{ e.amount_minor|money }}</span>
-      <a class="btn btn-ghost small" href="/entries/{{ e.id }}/edit">Edit</a>
-      <form method="post" action="/entries/{{ e.id }}/delete" class="inline"
-            onsubmit="return confirm('Delete this entry?');">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit" class="btn btn-ghost small">Delete</button>
-      </form>
+    {% else %}
+    <p class="empty">No confirmed expenses yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-label="Expense, last 6 months">
+    <div class="chead"><h2>Expense, last 6 months</h2></div>
+    {% set peak = months|map(attribute='expense')|max %}
+    <div class="columns">
+      {% for m in months %}
+      <div class="{{ 'cur' if loop.last }}{{ ' zero' if not m.expense }}">
+        <span class="num">{% if m.expense %}{{ m.expense|money }}{% else %}&ndash;{% endif %}</span>
+        <b style="height: {{ (m.expense * 100 / peak)|round|int if peak else 0 }}px;"></b>
+        {{ m.month[5:] }}
+      </div>
+      {% endfor %}
     </div>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<p class="empty">No entries this month. <a href="/add">Add one</a>.</p>
-{% endif %}
+  </section>
+</div>
 {% endblock %}

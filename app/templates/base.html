@@ -1,10 +1,17 @@
 {% macro icon(name) -%}
-<svg class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {%- if name == 'home' %}<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>
   {%- elif name == 'review' %}<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>
   {%- elif name == 'add' %}<path d="M12 5v14M5 12h14"/>
   {%- elif name == 'stats' %}<path d="M5 20V10M12 20V4M19 20v-7"/>
+  {%- elif name == 'entries' %}<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>
+  {%- elif name == 'receipt' %}<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>
+  {%- elif name == 'import' %}<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>
+  {%- elif name == 'recurring' %}<path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3"/>
+  {%- elif name == 'categories' %}<path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z"/>
+  {%- elif name == 'phone' %}<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>
+  {%- elif name == 'logo' %}<path d="M4 7h16v12H4zM4 7l2-3h12l2 3M15 13h2"/>
   {%- else %}<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>{% endif -%}
 </svg>
 {%- endmacro -%}
@@ -13,8 +20,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#1f6feb">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#1d4ed8">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -25,23 +32,26 @@
 <body{% if authed %} class="has-tabs"{% endif %}>
   {% if authed %}
   {% set path = request.url.path %}
-  <header class="bar">
-    <a class="brand" href="/">Expenses</a>
-    <nav aria-label="Main">
-      <a href="/stats" class="btn">Stats</a>
-      <a href="/import" class="btn">Import</a>
-      <a href="/recurring" class="btn">Recurring</a>
-      <a href="/categories" class="btn">Categories</a>
-      <a href="/devices" class="btn">Phone</a>
-      <a href="/review" class="btn">Review</a>
-      <a href="/receipt" class="btn">Photo</a>
-      <a href="/add" class="btn btn-primary">+ Add</a>
-      <form method="post" action="/logout" class="inline">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit" class="btn btn-ghost">Log out ({{ username }})</button>
-      </form>
-    </nav>
-  </header>
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="logo">{{ icon('logo') }}</span>Expenses</a>
+    <a href="/add" class="btn btn-primary">{{ icon('add') }}Add entry</a>
+    <a class="nav" href="/" {% if path == '/' %}aria-current="page"{% endif %}>{{ icon('home') }}Home</a>
+    <a class="nav" href="/entries" {% if path.startswith('/entries') %}aria-current="page"{% endif %}>{{ icon('entries') }}Entries</a>
+    <a class="nav" href="/review" {% if path.startswith('/review') or path.startswith('/inbox') %}aria-current="page"{% endif %}>{{ icon('review') }}Review{% if pending_count %}<span class="count">{{ pending_count }}</span>{% endif %}</a>
+    <a class="nav" href="/stats" {% if path.startswith('/stats') %}aria-current="page"{% endif %}>{{ icon('stats') }}Stats</a>
+    <div class="sec">TOOLS</div>
+    <a class="nav" href="/receipt" {% if path.startswith('/receipt') %}aria-current="page"{% endif %}>{{ icon('receipt') }}Receipt photo</a>
+    <a class="nav" href="/import" {% if path.startswith('/import') %}aria-current="page"{% endif %}>{{ icon('import') }}Import</a>
+    <a class="nav" href="/recurring" {% if path.startswith('/recurring') %}aria-current="page"{% endif %}>{{ icon('recurring') }}Recurring</a>
+    <a class="nav" href="/categories" {% if path.startswith('/categories') %}aria-current="page"{% endif %}>{{ icon('categories') }}Categories</a>
+    <a class="nav" href="/devices" {% if path.startswith('/devices') %}aria-current="page"{% endif %}>{{ icon('phone') }}Phone sync</a>
+    <div class="grow"></div>
+    <form method="post" action="/logout" class="user">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      Signed in as {{ username }}<br>
+      <button type="submit" class="btn">Log out</button>
+    </form>
+  </aside>
   {% endif %}
   <main>
     {% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
@@ -50,10 +60,10 @@
   {% if authed %}
   <nav class="tabs" aria-label="Main">
     <a href="/" {% if path == '/' %}aria-current="page"{% endif %}>{{ icon('home') }}<span>Home</span></a>
-    <a href="/review" {% if path.startswith('/review') or path.startswith('/inbox') %}aria-current="page"{% endif %}>{{ icon('review') }}<span>Review</span></a>
+    <a href="/review" {% if path.startswith('/review') or path.startswith('/inbox') %}aria-current="page"{% endif %}>{{ icon('review') }}<span>Review</span>{% if pending_count %}<span class="dot">{{ pending_count }}</span>{% endif %}</a>
     <a href="/add" class="tab-add" aria-label="Add entry" {% if path == '/add' %}aria-current="page"{% endif %}><span class="fab">{{ icon('add') }}</span></a>
     <a href="/stats" {% if path.startswith('/stats') %}aria-current="page"{% endif %}>{{ icon('stats') }}<span>Stats</span></a>
-    <a href="/more" {% if path.startswith('/more') or path.startswith('/import') or path.startswith('/recurring') or path.startswith('/categories') or path.startswith('/receipt') or path.startswith('/devices') %}aria-current="page"{% endif %}>{{ icon('more') }}<span>More</span></a>
+    <a href="/more" {% if path.startswith('/more') or path.startswith('/entries') or path.startswith('/import') or path.startswith('/recurring') or path.startswith('/categories') or path.startswith('/receipt') or path.startswith('/devices') %}aria-current="page"{% endif %}>{{ icon('more') }}<span>More</span></a>
   </nav>
   {% endif %}
 </body>

@@ -142,3 +142,25 @@ def test_migration_backfills_existing_free_text(tmp_path):
     assert got["e2"][0] == "Gym" and got["e2"][1]
     assert got["e3"] == (None, None)
     conn.close()
+
+
+def test_delete_only_unused_leaf_categories(authed, db_file):
+    uid = user_id(db_file)
+
+    def cid(name):
+        return rows(db_file, "SELECT id FROM categories WHERE user_id = ? AND name = ?", (uid, name))[0]["id"]
+
+    def exists(name):
+        return bool(rows(db_file, "SELECT 1 FROM categories WHERE user_id = ? AND name = ?", (uid, name)))
+
+    post(authed, "/categories/add", name="Pets", parent_id="", direction="expense")
+    post(authed, "/categories/add", name="Vet", parent_id=str(cid("Pets")))
+    post(authed, f"/categories/{cid('Pets')}/delete")  # has a sub category
+    assert exists("Pets")
+    add_entry(authed, "Vet")
+    post(authed, f"/categories/{cid('Vet')}/delete")  # used by an entry
+    assert exists("Vet")
+    post(authed, "/categories/add", name="Toys", parent_id=str(cid("Pets")))
+    assert post(authed, f"/categories/{cid('Toys')}/delete").status_code == 303
+    assert not exists("Toys")
+    assert authed.post(f"/categories/{cid('Vet')}/delete", data={"csrf": "bad"}).status_code == 403

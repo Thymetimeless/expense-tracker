@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_rows.html" import entry_row %}
+{% block title %}Entries {{ month|month_label }} | Expenses{% endblock %}
+{% block content %}
+{% set qs = ('&' ~ filter_qs) if filter_qs else '' %}
+<div class="monthnav">
+  <a href="/entries?month={{ prev_month }}{{ qs }}" aria-label="Previous month">&lsaquo; {{ prev_month|month_label(true) }}</a>
+  <h1>Entries &middot; {{ month|month_label }}</h1>
+  {% if next_month %}<a href="/entries?month={{ next_month }}{{ qs }}" aria-label="Next month">{{ next_month|month_label(true) }} &rsaquo;</a>{% else %}<span></span>{% endif %}
+</div>
+
+<form method="get" action="/entries" class="search" role="search">
+  <input type="hidden" name="month" value="{{ month }}">
+  <input type="text" name="q" maxlength="200" value="{{ filters.q }}" placeholder="Search payee, note or category" aria-label="Search payee, note or category">
+  <button type="submit" class="btn">Search</button>
+</form>
+
+<nav class="chips" aria-label="Filter by type">
+  <a class="chip" href="/entries?month={{ month }}" {% if not filters.direction and not filters.status %}aria-current="true"{% endif %}>All</a>
+  <a class="chip" href="/entries?month={{ month }}&amp;direction=expense" {% if filters.direction == 'expense' %}aria-current="true"{% endif %}>Expense</a>
+  <a class="chip" href="/entries?month={{ month }}&amp;direction=income" {% if filters.direction == 'income' %}aria-current="true"{% endif %}>Income</a>
+  <a class="chip" href="/entries?month={{ month }}&amp;status=pending_review" {% if filters.status == 'pending_review' %}aria-current="true"{% endif %}>Needs review{% if pending_count %} ({{ pending_count }}){% endif %}</a>
+</nav>
+
+<details class="filters card" {% if other_filters_active or filter_error %}open{% endif %}>
+  <summary>More filters{% if filters_active %} (on){% endif %}</summary>
+  <form method="get" action="/entries" class="stack">
+    <input type="hidden" name="month" value="{{ month }}">
+    <input type="hidden" name="q" value="{{ filters.q }}">
+    <input type="hidden" name="status" value="{{ filters.status }}">
+    <label>Category
+      <select name="category">
+        <option value="">Any category</option>
+        {% for g in categories %}
+        <optgroup label="{{ g.name }}">
+          {% if g.id %}<option value="{{ g.name }}" {% if filters.category|lower == g.name|lower %}selected{% endif %}>{{ g.name }} (all)</option>{% endif %}
+          {% for c in g.children %}<option value="{{ c.name }}" {% if filters.category|lower == c.name|lower %}selected{% endif %}>{{ g.name }} &rsaquo; {{ c.name }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Type
+      <select name="direction">
+        <option value="">Income and expense</option>
+        <option value="expense" {% if filters.direction == 'expense' %}selected{% endif %}>Expense</option>
+        <option value="income" {% if filters.direction == 'income' %}selected{% endif %}>Income</option>
+      </select>
+    </label>
+    <div class="row2">
+      <label>Min amount <input type="text" name="min_amount" inputmode="decimal" value="{{ filters.min_amount }}"></label>
+      <label>Max amount <input type="text" name="max_amount" inputmode="decimal" value="{{ filters.max_amount }}"></label>
+    </div>
+    {% if filter_error %}<p class="error" role="alert">{{ filter_error }}</p>{% endif %}
+    <div class="row2">
+      <button type="submit" class="btn btn-primary">Apply</button>
+      <a class="btn" href="/entries?month={{ month }}">Clear</a>
+    </div>
+  </form>
+</details>
+{% if filters_active %}<p class="hint">Showing filtered entries. The totals below cover only these entries.</p>{% endif %}
+
+<section class="summary" aria-label="Month summary">
+  <div><span class="label">Income</span><span class="num in">{{ income|money }}</span></div>
+  <div><span class="label">Expense</span><span class="num out">{{ expense|money }}</span></div>
+  <div><span class="label">Net</span><span class="num">{{ net|money }}</span></div>
+  <div><span class="label">Entries</span><span class="num">{{ count }}</span></div>
+</section>
+
+{% for day in days %}
+<div class="daylabel"><span>{{ day.date|long_day }}</span>{% if day.spent %}<span class="num out">-{{ day.spent|money }}</span>{% endif %}</div>
+<section class="card daygroup">
+  {% for e in day.rows %}{{ entry_row(e, '/entries?month=' ~ month, csrf, false) }}{% endfor %}
+</section>
+{% else %}
+<p class="empty">No entries this month. <a href="/add">Add one</a>.</p>
+{% endfor %}
+{% endblock %}

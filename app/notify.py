@@ -121,6 +121,27 @@ def parse_payload(data) -> tuple[dict | None, str | None]:
     return {"package": package.strip(), "title": title.strip(), "text": text.strip(), "key": key, "posted_at": when}, None
 
 
+MAX_ALBUMS = 20
+MAX_ALBUM_NAME = 100
+
+
+def parse_time(value) -> datetime:
+    """A phone time as ISO text, or Unix seconds or milliseconds. Anything else, or the future, is now."""
+    now = datetime.now(timezone.utc)
+    text = str(value or "").strip()
+    try:
+        if text.isdigit():
+            number = int(text)
+            when = datetime.fromtimestamp(number / 1000 if number > 10**11 else number, timezone.utc)
+        else:
+            when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return now
+    return min(when, now)
+
+
 # ---- allow-list -------------------------------------------------------------------------------
 
 
@@ -159,3 +180,30 @@ def is_allowed(conn: sqlite3.Connection, user_id: int, package: str) -> bool:
         ).fetchone()
         is not None
     )
+
+
+def list_albums(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
+    return conn.execute("SELECT album FROM photo_albums WHERE user_id = ? ORDER BY album", (user_id,)).fetchall()
+
+
+def add_album(conn: sqlite3.Connection, user_id: int, album: str) -> None:
+    album = " ".join(album.split())
+    if not album or len(album) > MAX_ALBUM_NAME:
+        raise ValueError(f"An album name must be 1 to {MAX_ALBUM_NAME} characters.")
+    if conn.execute("SELECT COUNT(*) FROM photo_albums WHERE user_id = ?", (user_id,)).fetchone()[0] >= MAX_ALBUMS:
+        raise ValueError(f"At most {MAX_ALBUMS} albums.")
+    conn.execute(
+        "INSERT OR IGNORE INTO photo_albums (user_id, album, created_at) VALUES (?, ?, ?)",
+        (user_id, album, entries.now_iso()),
+    )
+    conn.commit()
+
+
+def remove_album(conn: sqlite3.Connection, user_id: int, album: str) -> bool:
+    cursor = conn.execute("DELETE FROM photo_albums WHERE user_id = ? AND album = ?", (user_id, album))
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def album_allowed(conn: sqlite3.Connection, user_id: int, album: str) -> bool:
+    return conn.execute("SELECT 1 FROM photo_albums WHERE user_id = ? AND album = ?", (user_id, album)).fetchone() is not None

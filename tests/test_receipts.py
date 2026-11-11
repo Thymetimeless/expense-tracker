@@ -349,77 +349,63 @@ def test_sanitize_rejects_non_images_gif_and_huge_files():
         extract.sanitize_image(b"0" * (extract.MAX_UPLOAD_BYTES + 1))
 
 
-# ---- the Claude CLI wrapper ---------------------------------------------------------------
+# ---- the agy (Antigravity CLI) wrapper -----------------------------------------------------
 
 
 def test_cli_command_is_locked_down():
-    cmd = extract.ClaudeCliExtractor().build_command()
-    assert cmd[0] == "claude" and "-p" in cmd
-    assert cmd[cmd.index("--tools") + 1] == ""  # no tools at all
-    assert cmd[cmd.index("--model") + 1] == "claude-haiku-5-5"
-    assert "--bare" not in cmd  # --bare would ignore the subscription login
-    assert "--no-session-persistence" in cmd and "--strict-mcp-config" in cmd
-    assert cmd[cmd.index("--setting-sources") + 1] == "local"
-    assert cmd[cmd.index("--input-format") + 1] == "stream-json"
-    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
-    schema = json.loads(cmd[cmd.index("--json-schema") + 1])
-    assert schema["required"] and schema["additionalProperties"] is False
+    cmd = extract.AgyExtractor().build_command("PROMPT")
+    assert cmd[0] == "agy" and cmd[cmd.index("-p") + 1] == "PROMPT"
+    assert cmd[cmd.index("--model") + 1] == extract.MODEL
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert cmd[cmd.index("--json-schema") + 1] == "schema.json"  # a file, never inline JSON
+    assert "--mode" not in cmd and "--dangerously-skip-permissions" not in cmd  # default permissions only
+    assert cmd[cmd.index("--print-timeout") + 1] == "85s"  # below the process timeout, so agy stops first
 
 
-def test_cli_input_carries_the_image_as_base64():
-    payload = json.loads(extract.ClaudeCliExtractor().build_input(b"\xff\xd8abc", "image/jpeg", TODAY))
-    blocks = payload["message"]["content"]
-    assert blocks[0]["type"] == "image" and blocks[0]["source"]["type"] == "base64"
-    assert "2026-11-08" in blocks[1]["text"]
+def test_cli_prompts_carry_the_rules_and_the_item():
+    reader = extract.AgyExtractor()
+    image = reader.image_prompt(TODAY)
+    assert extract.SYSTEM_PROMPT in image and "receipt.jpg" in image and "2026-11-08" in image
+    text = reader.text_prompt("Total 99.00", "email", {"subject": "Your receipt"}, TODAY)
+    assert "BEGIN EMAIL (untrusted data)" in text and "Total 99.00" in text and "subject: Your receipt" in text
 
 
-def test_cli_env_drops_claude_vars_and_api_keys(monkeypatch):
-    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "x")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    monkeypatch.setenv("KEEP_ME", "1")
-    env = extract.ClaudeCliExtractor()._env()
-    assert "CLAUDE_CODE_ENTRYPOINT" not in env and "ANTHROPIC_API_KEY" not in env
-    assert env["KEEP_ME"] == "1"
-    assert extract.ClaudeCliExtractor(keep_api_key=True)._env()["ANTHROPIC_API_KEY"] == "sk-test"
-
-
-def events(*items):
-    return "\n".join(json.dumps(i) for i in items)
+def ok_result(**fields):
+    return json.dumps({"conversation_id": "x", "status": "SUCCESS", "response": "ignored", **fields})
 
 
 def test_parse_output_variants():
-    parse = extract.ClaudeCliExtractor.parse_output
-    ok = events({"type": "system", "subtype": "init"}, {"type": "result", "subtype": "success", "structured_output": {"a": 1}})
-    assert parse(ok) == {"a": 1}
-    text = events({"type": "result", "subtype": "success", "result": '{"b": 2}'})
-    assert parse(text) == {"b": 2}
+    parse = extract.AgyExtractor.parse_output
+    assert parse("noise\n" + ok_result(structured_output={"a": 1})) == {"a": 1}
+    assert parse(json.dumps({"status": "SUCCESS", "response": '{"b": 2}\n'})) == {"b": 2}
     for bad in (
         "",
         "garbage",
-        events({"type": "system"}),
-        events({"type": "result", "subtype": "error_max_turns", "is_error": True}),
-        events({"type": "result", "subtype": "success", "result": "not json"}),
-        events({"type": "result", "subtype": "success", "result": "[1, 2]"}),
+        json.dumps({"status": "ERROR", "response": '{"a": 1}', "error": "print timeout"}),  # partial answer
+        json.dumps({"status": "SUCCESS", "response": "not json"}),
+        json.dumps({"status": "SUCCESS", "response": "[1, 2]"}),
+        json.dumps([1, 2]),
     ):
         with pytest.raises(extract.ExtractionError):
             parse(bad)
 
 
-FAKE_CLAUDE = r"""
-import json, sys, time
-mode = sys.argv[sys.argv.index("--mode") + 1] if "--mode" in sys.argv else "ok"
-line = sys.stdin.readline()
-msg = json.loads(line)
-blocks = msg["message"]["content"]
-assert blocks[0]["type"] == "image" and blocks[0]["source"]["data"]
-assert sys.argv[sys.argv.index("--tools") + 1] == ""
+FAKE_AGY = r"""
+import json, pathlib, sys, time
+args = sys.argv[1:]
+mode = args[args.index("--fake") + 1] if "--fake" in args else "ok"
+assert args[args.index("--json-schema") + 1] == "schema.json"
+assert json.loads(pathlib.Path("schema.json").read_text())["required"]  # the schema sits in the cwd
+if "receipt.jpg" in args[args.index("-p") + 1]:
+    assert pathlib.Path("receipt.jpg").read_bytes()[:2] == b"\xff\xd8"  # the photo sits in the cwd too
 if mode == "sleep":
     time.sleep(30)
 if mode == "fail":
     sys.exit(3)
-print(json.dumps({"type": "system", "subtype": "init"}))
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
-                  "structured_output": json.loads(%r)}))
+if mode == "partial":
+    print(json.dumps({"status": "ERROR", "response": "{}", "error": "print timeout"}))
+else:
+    print(json.dumps({"status": "SUCCESS", "structured_output": json.loads(%r)}))
 """ % json.dumps(GOOD)
 
 
@@ -427,29 +413,36 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
 def fake_cli(tmp_path):
     import sys
 
-    script = tmp_path / "fake_claude.py"
-    script.write_text(FAKE_CLAUDE)
+    script = tmp_path / "fake_agy.py"
+    script.write_text(FAKE_AGY)
     return [sys.executable, str(script)]
 
 
 def test_cli_wrapper_end_to_end_with_a_fake_binary(fake_cli):
-    runner = extract.ClaudeCliExtractor(command=fake_cli)
+    runner = extract.AgyExtractor(command=fake_cli)
     assert runner.extract(jpeg_bytes(), "image/jpeg", TODAY)["amount"] == "245.00"
+    assert runner.extract_text("Total 245.00", "email", {}, TODAY)["amount"] == "245.00"
 
 
 def test_cli_wrapper_times_out(fake_cli):
-    runner = extract.ClaudeCliExtractor(command=[*fake_cli, "--mode", "sleep"], timeout=1)
+    runner = extract.AgyExtractor(command=[*fake_cli, "--fake", "sleep"], timeout=1)
     with pytest.raises(extract.ExtractionError, match="too long"):
         runner.extract(jpeg_bytes(), "image/jpeg", TODAY)
 
 
 def test_cli_wrapper_reports_a_failed_start(fake_cli):
-    runner = extract.ClaudeCliExtractor(command=[*fake_cli, "--mode", "fail"])
-    with pytest.raises(extract.ExtractionError, match="logged in"):
+    runner = extract.AgyExtractor(command=[*fake_cli, "--fake", "fail"])
+    with pytest.raises(extract.ExtractionError, match="signed in"):
         runner.extract(jpeg_bytes(), "image/jpeg", TODAY)
 
 
+def test_cli_wrapper_refuses_a_partial_answer(fake_cli):
+    runner = extract.AgyExtractor(command=[*fake_cli, "--fake", "partial"])
+    with pytest.raises(extract.ExtractionError, match="could not process"):
+        runner.extract_text("Total 245.00", "email", {}, TODAY)
+
+
 def test_cli_wrapper_missing_binary():
-    runner = extract.ClaudeCliExtractor(command=["definitely-not-a-real-binary-xyz"])
+    runner = extract.AgyExtractor(command=["definitely-not-a-real-binary-xyz"])
     with pytest.raises(extract.ExtractionError, match="not available"):
         runner.extract(jpeg_bytes(), "image/jpeg", TODAY)

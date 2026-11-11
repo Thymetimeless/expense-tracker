@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Categories{% endblock %}
 {% macro row(c, indent) %}
-  <li class="cat-row{% if c.hidden %} cat-hidden{% endif %}">
-    <div class="cat-name{% if indent %} cat-child{% endif %}">
-      {{ c.name }}
-      <span class="meta">{{ counts.get(c.id, 0) }} entries{% if c.hidden %} &middot; hidden{% endif %}</span>
+  <li class="cat-row {{ 'cat-sub' if indent else 'cat-top' }}{% if c.hidden %} cat-hidden{% endif %}">
+    {% set n = counts.get(c.id, 0) %}
+    <div class="cat-name">
+      {{ c.name|cap }}
+      <span class="meta">{{ n }} {{ 'entry' if n == 1 else 'entries' }}{% if c.hidden %} &middot; hidden{% endif %}</span>
     </div>
     <details>
       <summary class="btn btn-ghost">Edit</summary>
@@ -15,9 +16,9 @@
       </form>
       <form method="post" action="/categories/{{ c.id }}/move" class="stack">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label>Parent
+        <label>Main category
           <select name="parent_id">
-            <option value="">None (top level)</option>
+            <option value="">None (this is a main category)</option>
             {% for p in parents if p.id != c.id and p.direction == c.direction %}
             <option value="{{ p.id }}" {% if c.parent_id == p.id %}selected{% endif %}>{{ p.name }}</option>
             {% endfor %}
@@ -30,12 +31,17 @@
         <input type="hidden" name="hidden" value="{{ 0 if c.hidden else 1 }}">
         <button type="submit" class="btn btn-ghost">{{ 'Show again' if c.hidden else 'Hide' }}</button>
       </form>
+      <form method="post" action="/categories/{{ c.id }}/delete" class="inline"
+            onsubmit="return confirm('Delete {{ c.name|e }}? This cannot be undone.');">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-ghost btn-danger">Delete</button>
+      </form>
     </details>
   </li>
 {% endmacro %}
 {% block content %}
 <h1>Categories</h1>
-<p class="hint">Two levels: a category and its sub-categories. Hiding a category keeps old entries as they are and only removes it from the pickers.</p>
+<p class="hint">Two levels: a main category and its sub categories. Hiding a category keeps old entries as they are and only removes it from the pickers.</p>
 
 {% for direction in ['expense', 'income'] %}
 <section class="card">
@@ -53,14 +59,14 @@
   <h2>Add a category</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>Name <input type="text" name="name" maxlength="60" required></label>
-  <label>Parent
+  <label>Main category
     <select name="parent_id">
-      <option value="">None (top level)</option>
+      <option value="">None (this is a main category)</option>
       {% for p in parents %}<option value="{{ p.id }}">{{ p.name }} ({{ p.direction }})</option>{% endfor %}
     </select>
   </label>
   <fieldset class="choice">
-    <legend>Type (top level only)</legend>
+    <legend>Type (main categories only)</legend>
     <label><input type="radio" name="direction" value="expense" checked> Expense</label>
     <label><input type="radio" name="direction" value="income"> Income</label>
   </fieldset>

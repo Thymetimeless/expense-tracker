@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import config, db, entries, extract, ingest, mail
+from app import categorize, config, db, entries, extract, ingest, mail
 
 
 def load_accounts(path: Path) -> list[dict]:
@@ -54,6 +54,7 @@ def sync_account(
     today,
     allowed_domains: set[str],
     daily_limit: int,
+    categorizer: categorize.Categorizer | None = None,
 ) -> Counter:
     """Fetch and process one account. Returns decision counts."""
     user = db.get_user_by_name(conn, spec["username"])
@@ -98,6 +99,7 @@ def sync_account(
                 today=today,
                 allowed_domains=allowed_domains,
                 llm_budget=budget,
+                categorizer=categorizer,
             )
         except ingest.LimitReached:
             counts["limit_reached"] += 1
@@ -121,12 +123,12 @@ def main() -> int:
     if not secrets_path.is_file():
         print(f"No mail secrets file at {secrets_path}; nothing to do.", file=sys.stderr)
         return 0
-    if not config.claude_enabled():
-        print("Receipt reading is switched off (EXPENSE_CLAUDE_ENABLED), not fetching mail.", file=sys.stderr)
+    if not config.reader_enabled():
+        print("Receipt reading is switched off (EXPENSE_READER_ENABLED), not fetching mail.", file=sys.stderr)
         return 0
 
-    extractor = extract.ClaudeCliExtractor(
-        command=config.claude_command(), timeout=config.claude_timeout(), keep_api_key=config.keep_api_key()
+    extractor = extract.AgyExtractor(
+        command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout()
     )
     allowed = load_allowed_domains(config.senders_file())
     conn = db.connect(config.db_path())
@@ -138,6 +140,7 @@ def main() -> int:
             counts = sync_account(
                 conn, extractor, spec, source,
                 today=config.today(), allowed_domains=allowed, daily_limit=config.mail_daily_limit(),
+                categorizer=categorize.from_config(),
             )  # fmt: skip
             summary = ", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "no new mail"
             print(f"{spec['address']}: {summary}")

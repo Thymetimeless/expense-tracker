@@ -60,7 +60,7 @@ def test_pending_entries_are_listed_but_not_counted(authed, db_file):
     home = authed.get("/").text
     assert "1 item waiting for your check" in home
     assert "<span class=\"num out\">0.00</span>" in home  # month expense total excludes pending
-    assert "needs review" in home  # but the row is visible, marked
+    assert "Needs review" in home  # but the row is visible, marked
 
 
 def test_confirm_counts_the_entry(authed, db_file):
@@ -219,3 +219,32 @@ def test_review_page_does_not_leak_other_users_accounts(bob, db_file):
 
 def test_today_import_is_used():
     assert isinstance(TODAY, date)
+
+
+def test_confirm_all_skips_possible_duplicates_and_needs_csrf(authed, db_file):
+    plain = seed_entry(db_file, counterparty="Plain")
+    dup = seed_entry(db_file, counterparty="Dup", flag="possible_duplicate")
+    token = csrf_from(authed.get("/").text)
+    assert authed.post("/review/confirm-all", data={"csrf": "bad"}).status_code == 403
+    assert authed.post("/review/confirm-all", data={"csrf": token}, follow_redirects=False).status_code == 303
+    status = {r["id"]: r["status"] for r in rows(db_file)}
+    assert status[plain] == "confirmed" and status[dup] == "pending_review"
+
+
+def test_confirm_returns_only_to_a_local_path(authed, db_file):
+    token = csrf_from(authed.get("/").text)
+    first = seed_entry(db_file, counterparty="One")
+    second = seed_entry(db_file, counterparty="Two")
+    home = authed.post(f"/entries/{first}/confirm", data={"csrf": token, "next": "/entries?month=2026-11"}, follow_redirects=False)
+    assert home.headers["location"] == "/entries?month=2026-11"
+    evil = authed.post(f"/entries/{second}/confirm", data={"csrf": token, "next": "//evil.example"}, follow_redirects=False)
+    assert evil.headers["location"] == "/review"
+
+
+def test_entries_page_groups_by_day_and_filters_needs_review(authed, db_file):
+    seed_entry(db_file, status="confirmed", counterparty="Done Shop")
+    seed_entry(db_file, counterparty="Waiting Shop")
+    page = authed.get("/entries").text
+    assert "Done Shop" in page and "Waiting Shop" in page and "Today" in page
+    only = authed.get("/entries?status=pending_review").text
+    assert "Waiting Shop" in only and "Done Shop" not in only

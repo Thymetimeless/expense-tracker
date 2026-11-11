@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
+from .entries import NOT_OFFSET
+
 # Colour-blind-safe categorical colours (Okabe-Ito). Every colour is also labelled with text.
 PALETTE = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#7A5195"]
 OTHER_COLOR = "#6B7280"
@@ -43,7 +45,7 @@ def category_breakdown(conn: sqlite3.Connection, user_id: int, start: str, end: 
         "FROM entries e "
         "LEFT JOIN categories c ON c.id = e.category_id "
         "LEFT JOIN categories p ON p.id = c.parent_id "
-        "WHERE e.user_id = ? AND e.status = 'confirmed' AND e.direction = ? "
+        "WHERE e.user_id = ? AND e.status = 'confirmed' AND e.direction = ? AND (e.offset_with IS NULL OR e.offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected')) "
         "AND e.occurred_on >= ? AND e.occurred_on < ? "
         "GROUP BY e.category_id",
         (user_id, direction, start, end),
@@ -79,9 +81,11 @@ def category_breakdown(conn: sqlite3.Connection, user_id: int, start: str, end: 
 
     grand = sum(g["total"] for g in ordered)
     cursor = 0.0
+    # Income starts on green, so the same blue does not mean Housing in one chart and Salary in the next.
+    offset = 2 if direction == "income" else 0
     for index, group in enumerate(ordered):
         merged = group.get("merged")
-        group["color"] = OTHER_COLOR if merged or index >= MAX_SLICES else PALETTE[index]
+        group["color"] = OTHER_COLOR if merged or index >= MAX_SLICES else PALETTE[(index + offset) % MAX_SLICES]
         group["pct"] = round(group["total"] * 100 / grand, 1) if grand else 0.0
         group["from_pct"] = round(cursor, 3)
         cursor += group["total"] * 100 / grand if grand else 0
@@ -107,7 +111,7 @@ def monthly_totals(conn: sqlite3.Connection, user_id: int, last_month: str, mont
     end = month_bounds(last_month)[1]
     rows = conn.execute(
         "SELECT substr(occurred_on, 1, 7) AS month, direction, SUM(amount_minor) AS total "
-        "FROM entries WHERE user_id = ? AND status = 'confirmed' AND occurred_on >= ? AND occurred_on < ? "
+        f"FROM entries WHERE user_id = ? AND status = 'confirmed' AND {NOT_OFFSET} AND occurred_on >= ? AND occurred_on < ? "
         "GROUP BY month, direction",
         (user_id, start, end),
     ).fetchall()
@@ -130,7 +134,7 @@ def top_counterparties(
 ) -> list[dict]:
     rows = conn.execute(
         "SELECT counterparty AS name, COUNT(*) AS n, SUM(amount_minor) AS total FROM entries "
-        "WHERE user_id = ? AND status = 'confirmed' AND direction = 'expense' "
+        f"WHERE user_id = ? AND status = 'confirmed' AND {NOT_OFFSET} AND direction = 'expense' "
         "AND counterparty IS NOT NULL AND counterparty != '' AND occurred_on >= ? AND occurred_on < ? "
         "GROUP BY counterparty COLLATE NOCASE ORDER BY total DESC LIMIT ?",
         (user_id, start, end, limit),
@@ -141,7 +145,7 @@ def top_counterparties(
 def range_totals(conn: sqlite3.Connection, user_id: int, start: str, end: str) -> dict:
     rows = conn.execute(
         "SELECT direction, SUM(amount_minor) AS total FROM entries "
-        "WHERE user_id = ? AND status = 'confirmed' AND occurred_on >= ? AND occurred_on < ? "
+        f"WHERE user_id = ? AND status = 'confirmed' AND {NOT_OFFSET} AND occurred_on >= ? AND occurred_on < ? "
         "GROUP BY direction",
         (user_id, start, end),
     ).fetchall()

@@ -38,6 +38,11 @@ def test_unknown_user_gets_same_error_as_wrong_password(client):
     assert "Wrong username or password." in unknown.text
 
 
+def test_wrong_password_keeps_the_username_in_the_form(client):
+    response = login(client, "alice", "nope")
+    assert 'value="alice"' in response.text
+
+
 def test_login_without_csrf_rejected(client):
     client.get("/login")
     response = client.post(

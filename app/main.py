@@ -7,6 +7,8 @@ import logging
 import re
 import sqlite3
 import threading
+import unicodedata
+from types import SimpleNamespace
 import uuid
 from contextlib import closing
 from dataclasses import asdict
@@ -21,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import (
-    categories, config, db, entries, extract, imports, ingest, notify, recurring, releases, security, statement,
+    api, categories, categorize, config, db, entries, extract, imports, ingest, notify, recurring, releases, security, statement,
     stats,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
@@ -60,6 +62,26 @@ def mail_problems(conn: sqlite3.Connection, user_id: int) -> list[str]:
         else:
             problems.append(f"{row['address']}: not synced yet")
     return problems
+
+
+# Where an entry came from, for the small badge next to it.
+SOURCE_SQL = (
+    "CASE WHEN entries.import_batch_id IS NOT NULL THEN 'Import' "
+    "WHEN entries.receipt_upload_id IS NOT NULL THEN 'Receipt photo' "
+    "WHEN (SELECT source_type FROM source_items s WHERE s.id = entries.source_item_id) = 'email' THEN 'Email' "
+    "WHEN (SELECT source_type FROM source_items s WHERE s.id = entries.source_item_id) = 'notification' THEN 'Phone' "
+    "WHEN (SELECT source_type FROM source_items s WHERE s.id = entries.source_item_id) = 'photo' THEN 'Slip photo' "
+    "WHEN EXISTS (SELECT 1 FROM recurring_runs r WHERE r.entry_id = entries.id) THEN 'Recurring' "
+    "END AS source"
+)
+
+
+def pending_count(conn: sqlite3.Connection, user_id: int) -> int:
+    return conn.execute(
+        "SELECT (SELECT COUNT(*) FROM entries WHERE user_id = ? AND status = 'pending_review') "
+        "+ (SELECT COUNT(*) FROM source_items WHERE user_id = ? AND decision = 'pending') AS n",
+        (user_id, user_id),
+    ).fetchone()["n"]
 
 
 def validate_entry_form(values: dict[str, str]) -> tuple[dict | None, str | None]:
@@ -114,10 +136,339 @@ def insert_entry(
     return bool(same)
 
 
+def search_entries(conn: sqlite3.Connection, user_id: int, start: str, end: str, filters: dict):
+    """Entries of one month matching the search filters. Returns (rows, error message)."""
+    where = ["user_id = ?", "status != 'rejected'", "occurred_on >= ?", "occurred_on < ?"]
+    args: list = [user_id, start, end]
+    error = None
+    if filters["q"]:
+        where.append(
+            "(instr(lower(COALESCE(counterparty, '')), lower(?)) > 0 "
+            "OR instr(lower(COALESCE(note, '')), lower(?)) > 0 "
+            "OR instr(lower(COALESCE(category, '')), lower(?)) > 0)"
+        )
+        args += [filters["q"]] * 3
+    if filters["category"]:
+        found = categories.find(conn, user_id, filters["category"])
+        if found is None:
+            where.append("0")
+        else:
+            ids = [found["id"]] + [
+                r["id"] for r in conn.execute("SELECT id FROM categories WHERE parent_id = ?", (found["id"],))
+            ]
+            where.append(f"category_id IN ({','.join('?' * len(ids))})")
+            args += ids
+    if filters["direction"]:
+        where.append("direction = ?")
+        args.append(filters["direction"])
+    if filters["status"]:
+        where.append("status = ?")
+        args.append(filters["status"])
+    for key, op in (("min_amount", ">="), ("max_amount", "<=")):
+        if filters[key]:
+            try:
+                where.append(f"amount_minor {op} ?")
+                args.append(parse_amount_minor(filters[key]))
+            except ValueError:
+                where.pop()
+                error = "Amount filters must be numbers like 120 or 45.50."
+    rows = conn.execute(
+        f"SELECT *, {SOURCE_SQL}, {entries.NOT_OFFSET} AS counts FROM entries WHERE {' AND '.join(where)} "
+        "ORDER BY occurred_on DESC, created_at DESC",
+        args,
+    ).fetchall()
+    return rows, error
+
+
+def entries_listing(
+    conn: sqlite3.Connection,
+    user_id: int,
+    month: str | None,
+    *,
+    q: str = "",
+    category: str = "",
+    direction: str = "",
+    status: str = "",
+    min_amount: str = "",
+    max_amount: str = "",
+) -> dict:
+    """One month of entries (filtered), grouped by day, with the totals. Shared by the page and the JSON API."""
+    current = config.today().strftime("%Y-%m")
+    selected = month if month and MONTH_RE.match(month) else current
+    start, end = _month_bounds(selected)
+    filters = {
+        "q": q.strip()[:MAX_TEXT],
+        "category": category.strip()[:MAX_TEXT],
+        "direction": direction if direction in ("income", "expense") else "",
+        "status": "pending_review" if status == "pending_review" else "",
+        "min_amount": min_amount.strip()[:20],
+        "max_amount": max_amount.strip()[:20],
+    }
+    rows, filter_error = search_entries(conn, user_id, start, end, filters)
+    # Only confirmed entries count in the totals; pending ones wait for the owner.
+    confirmed = [r for r in rows if r["status"] == "confirmed" and r["counts"]]  # a refund pair counts as nothing
+    income = sum(r["amount_minor"] for r in confirmed if r["direction"] == "income")
+    expense = sum(r["amount_minor"] for r in confirmed if r["direction"] == "expense")
+    days: list[dict] = []
+    for r in rows:
+        if not days or days[-1]["date"] != r["occurred_on"]:
+            days.append({"date": r["occurred_on"], "rows": [], "spent": 0})
+        days[-1]["rows"].append(r)
+        if r["status"] == "confirmed" and r["counts"] and r["direction"] == "expense":
+            days[-1]["spent"] += r["amount_minor"]
+    return {
+        "days": days,
+        "count": len(rows),
+        "month": selected,
+        "prev_month": _shift_month(selected, -1),
+        "next_month": _shift_month(selected, 1) if selected < current else None,
+        "income": income,
+        "expense": expense,
+        "net": income - expense,
+        "filters": filters,
+        "filter_error": filter_error,
+    }
+
+
+def home_data(conn: sqlite3.Connection, user_id: int, month: str | None) -> dict:
+    """Everything the Home screen shows for one month. Shared by the page and the JSON API."""
+    today = config.today()
+    current = today.strftime("%Y-%m")
+    selected = month if month and MONTH_RE.match(month) else current
+    start, end = _month_bounds(selected)
+    prev_start, prev_end = _month_bounds(_shift_month(selected, -1))
+    totals = stats.range_totals(conn, user_id, start, end)
+    prev_expense = stats.range_totals(conn, user_id, prev_start, prev_end)["expense"]
+    income_count = conn.execute(
+        f"SELECT COUNT(*) AS n FROM entries WHERE user_id = ? AND status = 'confirmed' AND {entries.NOT_OFFSET} "
+        "AND direction = 'income' AND occurred_on >= ? AND occurred_on < ?",
+        (user_id, start, end),
+    ).fetchone()["n"]
+    spent_today = conn.execute(
+        "SELECT COALESCE(SUM(amount_minor), 0) AS s, COUNT(*) AS n FROM entries "
+        f"WHERE user_id = ? AND status = 'confirmed' AND {entries.NOT_OFFSET} AND direction = 'expense' "
+        "AND occurred_on = ?",
+        (user_id, today.isoformat()),
+    ).fetchone()
+    recent = conn.execute(
+        f"SELECT *, {SOURCE_SQL} FROM entries WHERE user_id = ? AND status != 'rejected' "
+        "AND occurred_on >= ? AND occurred_on < ? ORDER BY occurred_on DESC, created_at DESC LIMIT 6",
+        (user_id, start, end),
+    ).fetchall()
+    expense_change = round((totals["expense"] - prev_expense) * 100 / prev_expense, 1) if prev_expense else None
+    kept = round(totals["net"] * 100 / totals["income"]) if totals["income"] else None
+    confirmable = conn.execute(
+        "SELECT COUNT(*) AS n FROM entries WHERE user_id = ? AND status = 'pending_review' "
+        "AND dedupe_flag = 'none'",
+        (user_id,),
+    ).fetchone()["n"]
+    return {
+        "confirmable_count": confirmable,
+        "recent": recent,
+        "month": selected,
+        "prev_month": _shift_month(selected, -1),
+        "next_month": _shift_month(selected, 1) if selected < current else None,
+        "income": totals["income"],
+        "expense": totals["expense"],
+        "net": totals["net"],
+        "income_count": income_count,
+        "expense_change": expense_change,
+        "kept": kept,
+        "spent_today": spent_today["s"],
+        "spent_today_count": spent_today["n"],
+        "breakdown": stats.category_breakdown(conn, user_id, start, end, "expense"),
+        "months": stats.monthly_totals(conn, user_id, selected, 6),
+    }
+
+
+def stats_data(conn: sqlite3.Connection, user_id: int, month: str | None, span: int) -> dict:
+    """The Stats screen for a month and a span of 1, 3 or 12 months. Shared by the page and the JSON API."""
+    current = config.today().strftime("%Y-%m")
+    selected = month if month and MONTH_RE.match(month) and month <= current else current
+    span = span if span in (1, 3, 12) else 1
+    start, end = stats.range_bounds(selected, span)
+    return {
+        "month": selected,
+        "span": span,
+        "range_start": start[:7],
+        "prev_month": _shift_month(selected, -1),
+        "next_month": _shift_month(selected, 1) if selected < current else None,
+        "totals": stats.range_totals(conn, user_id, start, end),
+        "expense": stats.category_breakdown(conn, user_id, start, end, "expense"),
+        "income": stats.category_breakdown(conn, user_id, start, end, "income"),
+        "months": stats.monthly_totals(conn, user_id, selected, 12),
+        "payees": stats.top_counterparties(conn, user_id, start, end),
+    }
+
+
+def editable_entry(conn: sqlite3.Connection, user_id: int, entry_id: str) -> sqlite3.Row:
+    row = conn.execute(
+        "SELECT * FROM entries WHERE id = ? AND user_id = ? AND status != 'rejected'", (entry_id, user_id)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Entry not found.")
+    return row
+
+
+def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sqlite3.Row, clean: dict, values: dict) -> None:
+    """Save an edited entry (already validated). Commits."""
+    date_changed = clean["when"].isoformat() != row["occurred_on"]
+    category_id, category_name = categories.resolve(conn, user_id, clean["direction"], values["category"])
+    conn.execute(
+        "UPDATE entries SET direction = ?, amount_minor = ?, occurred_on = ?, "
+        "occurred_on_estimated = CASE WHEN ? THEN 0 ELSE occurred_on_estimated END, "
+        "counterparty = ?, category = ?, category_id = ?, note = ?, updated_at = ? WHERE id = ?",
+        (
+            clean["direction"],
+            clean["minor"],
+            clean["when"].isoformat(),
+            1 if date_changed else 0,
+            values["counterparty"] or None,
+            category_name,
+            category_id,
+            values["note"] or None,
+            _now_iso(),
+            entry_id,
+        ),
+    )
+    categorize.accept(conn, user_id, conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone())
+    conn.commit()
+
+
+def delete_entry_row(conn: sqlite3.Connection, user_id: int, entry_id: str) -> None:
+    """Delete means status 'rejected': the row stays for the audit trail. 404 when there is nothing to delete."""
+    cursor = conn.execute(
+        "UPDATE entries SET status = 'rejected', updated_at = ? "
+        "WHERE id = ? AND user_id = ? AND status != 'rejected'",
+        (_now_iso(), entry_id, user_id),
+    )
+    conn.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Entry not found.")
+
+
+def save_source_entry(conn: sqlite3.Connection, user_id: int, source_id: str, extraction: dict, clean: dict, values: dict) -> str:
+    """The owner completed the details of a mail: create the entry and mark the mail saved. Commits."""
+    entry_id = entries.add_entry(
+        conn,
+        user_id,
+        direction=clean["direction"],
+        amount_minor=clean["minor"],
+        occurred_on=clean["when"],
+        counterparty=values["counterparty"],
+        category=values["category"],
+        note=values["note"],
+        txn_ref_raw=extraction.get("transaction_ref"),
+        source_item_id=source_id,
+    )
+    entries.link_source(conn, entry_id, source_id, "created")
+    conn.execute("UPDATE source_items SET decision = 'saved', entry_id = ? WHERE id = ?", (entry_id, source_id))
+    conn.commit()
+    return entry_id
+
+
+def discard_source(conn: sqlite3.Connection, source_id: str) -> None:
+    conn.execute("UPDATE source_items SET decision = 'discarded' WHERE id = ?", (source_id,))
+    conn.commit()
+
+
+def pending_entry(conn: sqlite3.Connection, user_id: int, entry_id: str) -> sqlite3.Row:
+    row = conn.execute(
+        "SELECT * FROM entries WHERE id = ? AND user_id = ? AND status = 'pending_review'", (entry_id, user_id)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found.")
+    return row
+
+
+def review_items(conn: sqlite3.Connection, user_id: int):
+    """The review queue: pending entries (each with possible duplicates) and mails that still need details."""
+    pending = []
+    for row in conn.execute(
+        "SELECT e.*, s.subject AS src_subject, s.sender_domain AS src_domain, "
+        + SOURCE_SQL.replace("entries.", "e.") + " "
+        "FROM entries e LEFT JOIN source_items s ON s.id = e.source_item_id "
+        "WHERE e.user_id = ? AND e.status = 'pending_review' "
+        "ORDER BY e.occurred_on DESC, e.created_at DESC",
+        (user_id,),
+    ).fetchall():
+        similar = []
+        if row["dedupe_flag"] == "possible_duplicate":
+            when = date.fromisoformat(row["occurred_on"])
+            similar = conn.execute(
+                "SELECT id, occurred_on, counterparty, status, txn_ref_raw FROM entries "
+                "WHERE user_id = ? AND id != ? AND direction = ? AND amount_minor = ? "
+                "AND status != 'rejected' AND occurred_on BETWEEN ? AND ?",
+                (
+                    user_id,
+                    row["id"],
+                    row["direction"],
+                    row["amount_minor"],
+                    (when - timedelta(days=1)).isoformat(),
+                    (when + timedelta(days=1)).isoformat(),
+                ),
+            ).fetchall()
+        pending.append({"entry": row, "similar": similar})
+    details = conn.execute(
+        "SELECT id, subject, sender_domain, received_at FROM source_items "
+        "WHERE user_id = ? AND decision = 'pending' ORDER BY created_at DESC",
+        (user_id,),
+    ).fetchall()
+    return pending, details
+
+
+def set_status(conn: sqlite3.Connection, user_id: int, entry_id: str, status: str) -> None:
+    """Confirm or reject a pending entry. Commits."""
+    row = pending_entry(conn, user_id, entry_id)
+    conn.execute("UPDATE entries SET status = ?, updated_at = ? WHERE id = ?", (status, _now_iso(), row["id"]))
+    if status == "confirmed":
+        categorize.accept(conn, user_id, row)
+    conn.commit()
+
+
+def merge_pending(conn: sqlite3.Connection, user_id: int, entry_id: str, target: str) -> None:
+    """The owner says this pending entry is the same payment as `target`. Commits."""
+    row = pending_entry(conn, user_id, entry_id)
+    other = conn.execute(
+        "SELECT id FROM entries WHERE id = ? AND user_id = ? AND id != ? AND status != 'rejected'",
+        (target, user_id, entry_id),
+    ).fetchone()
+    if other is None:
+        raise HTTPException(status_code=404, detail="Entry to merge into was not found.")
+    if row["source_item_id"]:
+        entries.link_source(conn, other["id"], row["source_item_id"], "manual_matched")
+        conn.execute(
+            "UPDATE source_items SET decision = 'matched', entry_id = ? WHERE id = ?",
+            (other["id"], row["source_item_id"]),
+        )
+    conn.execute(
+        "UPDATE entries SET status = 'rejected', dedupe_flag = 'none', updated_at = ? WHERE id = ?",
+        (_now_iso(), row["id"]),
+    )
+    conn.commit()
+
+
+def confirm_all_pending(conn: sqlite3.Connection, user_id: int) -> int:
+    """Confirm every pending entry that is not a possible duplicate (those wait for a person). Returns the count."""
+    for row in conn.execute(
+        "SELECT * FROM entries WHERE user_id = ? AND status = 'pending_review' AND dedupe_flag = 'none'",
+        (user_id,),
+    ).fetchall():
+        categorize.accept(conn, user_id, row)
+    done = conn.execute(
+        "UPDATE entries SET status = 'confirmed', updated_at = ? "
+        "WHERE user_id = ? AND status = 'pending_review' AND dedupe_flag = 'none'",
+        (_now_iso(), user_id),
+    ).rowcount
+    conn.commit()
+    return done
+
+
 def create_app(
     db_file: str | Path | None = None,
     *,
     extractor: extract.Extractor | None = None,
+    categorizer: categorize.Categorizer | None = None,
     extract_users: set[str] | None = None,
     daily_limit: int | None = None,
     notification_limit: int | None = None,
@@ -127,12 +478,12 @@ def create_app(
         db.migrate(conn)
         secret = db.session_secret(conn)
 
-    if extractor is None and config.claude_enabled():
-        extractor = extract.ClaudeCliExtractor(
-            command=config.claude_command(),
-            timeout=config.claude_timeout(),
-            keep_api_key=config.keep_api_key(),
+    if extractor is None and config.reader_enabled():
+        extractor = extract.AgyExtractor(
+            command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout()
         )
+    if categorizer is None:
+        categorizer = categorize.from_config()
     allowed_users = config.extract_users() if extract_users is None else {u.lower() for u in extract_users}
     limit_per_day = config.receipt_daily_limit() if daily_limit is None else daily_limit
     notify_limit = config.notify_daily_limit() if notification_limit is None else notification_limit
@@ -154,6 +505,37 @@ def create_app(
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
     templates.env.filters["money"] = format_minor
 
+    def short_day(iso: str) -> str:
+        when = date.fromisoformat(iso)
+        return "Today" if when == config.today() else f"{when:%b} {when.day}"
+
+    def long_day(iso: str) -> str:
+        when = date.fromisoformat(iso)
+        label = f"{when:%a} {when.day} {when:%b}"
+        return f"Today · {label}" if when == config.today() else label
+
+    def month_label(ym: str, short: bool = False) -> str:
+        when = date.fromisoformat(ym + "-01")
+        return f"{when:%b}" if short else f"{when:%b} {when.year}"
+
+    def initial(text: str | None) -> str:
+        """First letter for an avatar. Thai leading vowels and combining marks alone look broken."""
+        for ch in text or "?":
+            if ch in "เแโใไ" or unicodedata.category(ch).startswith("M"):
+                continue
+            return ch.upper()
+        return "?"
+
+    def cap(text: str | None) -> str:
+        """Display-only capital first letter, so seeded lowercase and user-made names look alike."""
+        return text[:1].upper() + text[1:] if text else ""
+
+    templates.env.filters["short_day"] = short_day
+    templates.env.filters["long_day"] = long_day
+    templates.env.filters["month_label"] = month_label
+    templates.env.filters["initial"] = initial
+    templates.env.filters["cap"] = cap
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
@@ -162,6 +544,9 @@ def create_app(
         response.headers.setdefault("X-Frame-Options", "DENY")
         if not request.url.path.startswith("/static"):
             response.headers.setdefault("Cache-Control", "no-store")
+        else:
+            # Always revalidate (cheap, ETag) so a browser never keeps showing an old stylesheet.
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     @app.exception_handler(NotAuthenticated)
@@ -189,6 +574,10 @@ def create_app(
         ctx["flash"] = request.session.pop("flash", None)
         ctx["username"] = request.session.get("username")
         ctx["authed"] = bool(request.session.get("uid"))
+        ctx["pending_count"] = 0
+        if ctx["authed"]:
+            with closing(db.connect(request.app.state.db_path)) as conn:
+                ctx["pending_count"] = pending_count(conn, request.session["uid"])
         return templates.TemplateResponse(request, name, ctx, status_code=status)
 
     def category_choices(conn: sqlite3.Connection, user_id: int, current: str | None = None) -> list[dict]:
@@ -244,6 +633,8 @@ def create_app(
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request, conn: sqlite3.Connection = Depends(get_db)):
+        if request.session.get("uid"):  # already signed in: a stale login page would only fail its CSRF check
+            return RedirectResponse("/", status_code=303)
         configured = bool(db.list_users(conn))
         return render(request, "login.html", {"configured": configured, "error": None})
 
@@ -266,7 +657,7 @@ def create_app(
             return render(
                 request,
                 "login.html",
-                {"configured": True, "error": f"Too many attempts. Try again in {wait}s."},
+                {"configured": True, "error": f"Too many attempts. Try again in {wait}s.", "typed_username": username},
                 status=429,
             )
         user = db.get_user_by_name(conn, username)
@@ -279,7 +670,7 @@ def create_app(
             return render(
                 request,
                 "login.html",
-                {"configured": True, "error": "Wrong username or password."},
+                {"configured": True, "error": "Wrong username or password.", "typed_username": username},
                 status=401,
             )
         limiter.record_success(key)
@@ -296,98 +687,57 @@ def create_app(
 
     # ---- authenticated routes ------------------------------------------------------------
 
+    def filtered_entries(conn, user, start, end, filters):
+        return search_entries(conn, user["id"], start, end, filters)
+
     @app.get("/", response_class=HTMLResponse)
     def index(
+        request: Request,
+        month: str | None = None,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        data = home_data(conn, user["id"], month)
+        return render(
+            request,
+            "index.html",
+            {
+                **data,
+                "mail_problems": mail_problems(conn, user["id"]),
+                "gradient": stats.conic_gradient(data["breakdown"]["groups"]),
+            },
+        )
+
+    @app.get("/entries", response_class=HTMLResponse)
+    def entries_page(
         request: Request,
         month: str | None = None,
         q: str = "",
         category: str = "",
         direction: str = "",
+        status: str = "",
         min_amount: str = "",
         max_amount: str = "",
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
-        today = config.today()
-        current = today.strftime("%Y-%m")
-        selected = month if month and MONTH_RE.match(month) else current
-        start, end = _month_bounds(selected)
-
-        filters = {
-            "q": q.strip()[:MAX_TEXT],
-            "category": category.strip()[:MAX_TEXT],
-            "direction": direction if direction in ("income", "expense") else "",
-            "min_amount": min_amount.strip()[:20],
-            "max_amount": max_amount.strip()[:20],
-        }
-        where, args, filter_error = ["user_id = ?", "status != 'rejected'", "occurred_on >= ?", "occurred_on < ?"], [user["id"], start, end], None
-        if filters["q"]:
-            where.append(
-                "(instr(lower(COALESCE(counterparty, '')), lower(?)) > 0 "
-                "OR instr(lower(COALESCE(note, '')), lower(?)) > 0 "
-                "OR instr(lower(COALESCE(category, '')), lower(?)) > 0)"
-            )
-            args += [filters["q"]] * 3
-        if filters["category"]:
-            found = categories.find(conn, user["id"], filters["category"])
-            if found is None:
-                where.append("0")
-            else:
-                ids = [found["id"]] + [
-                    r["id"] for r in conn.execute("SELECT id FROM categories WHERE parent_id = ?", (found["id"],))
-                ]
-                where.append(f"category_id IN ({','.join('?' * len(ids))})")
-                args += ids
-        if filters["direction"]:
-            where.append("direction = ?")
-            args.append(filters["direction"])
-        for key, op in (("min_amount", ">="), ("max_amount", "<=")):
-            if filters[key]:
-                try:
-                    where.append(f"amount_minor {op} ?")
-                    args.append(parse_amount_minor(filters[key]))
-                except ValueError:
-                    where.pop()
-                    filter_error = "Amount filters must be numbers like 120 or 45.50."
-        rows = conn.execute(
-            f"SELECT * FROM entries WHERE {' AND '.join(where)} "
-            "ORDER BY occurred_on DESC, created_at DESC",
-            args,
-        ).fetchall()
+        data = entries_listing(
+            conn, user["id"], month, q=q, category=category, direction=direction, status=status,
+            min_amount=min_amount, max_amount=max_amount,
+        )
+        filters = data["filters"]
         active_filters = {k: v for k, v in filters.items() if v}
-        # Only confirmed entries count in the totals; pending ones wait for the owner.
-        confirmed = [r for r in rows if r["status"] == "confirmed"]
-        income = sum(r["amount_minor"] for r in confirmed if r["direction"] == "income")
-        expense = sum(r["amount_minor"] for r in confirmed if r["direction"] == "expense")
-        spent_today = conn.execute(
-            "SELECT COALESCE(SUM(amount_minor), 0) AS s FROM entries "
-            "WHERE user_id = ? AND status = 'confirmed' AND direction = 'expense' "
-            "AND occurred_on = ?",
-            (user["id"], today.isoformat()),
-        ).fetchone()["s"]
-        pending_count = conn.execute(
-            "SELECT (SELECT COUNT(*) FROM entries WHERE user_id = ? AND status = 'pending_review') "
-            "+ (SELECT COUNT(*) FROM source_items WHERE user_id = ? AND decision = 'pending') AS n",
-            (user["id"], user["id"]),
-        ).fetchone()["n"]
         return render(
             request,
-            "index.html",
+            "entries.html",
             {
-                "pending_count": pending_count,
-                "mail_problems": mail_problems(conn, user["id"]),
-                "entries": rows,
-                "month": selected,
-                "prev_month": _shift_month(selected, -1),
-                "next_month": _shift_month(selected, 1) if selected < current else None,
-                "income": income,
-                "expense": expense,
-                "net": income - expense,
-                "spent_today": spent_today,
-                "filters": filters,
+                **{k: data[k] for k in ("days", "count", "month", "prev_month", "next_month", "income", "expense", "net", "filters")},
                 "filters_active": bool(active_filters),
+                "other_filters_active": bool(
+                    filters["q"] or filters["category"] or filters["min_amount"] or filters["max_amount"]
+                ),
                 "filter_qs": urlencode(active_filters),
-                "filter_error": filter_error,
+                "filter_error": data["filter_error"],
                 "categories": category_choices(conn, user["id"]),
             },
         )
@@ -400,28 +750,14 @@ def create_app(
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
-        current = config.today().strftime("%Y-%m")
-        selected = month if month and MONTH_RE.match(month) and month <= current else current
-        span = span if span in (1, 3, 12) else 1
-        start, end = stats.range_bounds(selected, span)
-        expense = stats.category_breakdown(conn, user["id"], start, end, "expense")
-        income = stats.category_breakdown(conn, user["id"], start, end, "income")
+        data = stats_data(conn, user["id"], month, span)
         return render(
             request,
             "stats.html",
             {
-                "month": selected,
-                "span": span,
-                "range_start": start[:7],
-                "prev_month": _shift_month(selected, -1),
-                "next_month": _shift_month(selected, 1) if selected < current else None,
-                "totals": stats.range_totals(conn, user["id"], start, end),
-                "expense": expense,
-                "income": income,
-                "expense_gradient": stats.conic_gradient(expense["groups"]),
-                "income_gradient": stats.conic_gradient(income["groups"]),
-                "months": stats.monthly_totals(conn, user["id"], selected, 12),
-                "payees": stats.top_counterparties(conn, user["id"], start, end),
+                **data,
+                "expense_gradient": stats.conic_gradient(data["expense"]["groups"]),
+                "income_gradient": stats.conic_gradient(data["income"]["groups"]),
             },
         )
 
@@ -495,13 +831,7 @@ def create_app(
         return RedirectResponse(f"/?month={clean['when'].strftime('%Y-%m')}", status_code=303)
 
     def get_editable_entry(conn: sqlite3.Connection, user: sqlite3.Row, entry_id: str) -> sqlite3.Row:
-        row = conn.execute(
-            "SELECT * FROM entries WHERE id = ? AND user_id = ? AND status != 'rejected'",
-            (entry_id, user["id"]),
-        ).fetchone()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Entry not found.")
-        return row
+        return editable_entry(conn, user["id"], entry_id)
 
     @app.get("/entries/{entry_id}/edit", response_class=HTMLResponse)
     def edit_form(
@@ -571,28 +901,7 @@ def create_app(
                 },
                 status=400,
             )
-        date_changed = clean["when"].isoformat() != row["occurred_on"]
-        category_id, category_name = categories.resolve(
-            conn, user["id"], clean["direction"], values["category"]
-        )
-        conn.execute(
-            "UPDATE entries SET direction = ?, amount_minor = ?, occurred_on = ?, "
-            "occurred_on_estimated = CASE WHEN ? THEN 0 ELSE occurred_on_estimated END, "
-            "counterparty = ?, category = ?, category_id = ?, note = ?, updated_at = ? WHERE id = ?",
-            (
-                clean["direction"],
-                clean["minor"],
-                clean["when"].isoformat(),
-                1 if date_changed else 0,
-                values["counterparty"] or None,
-                category_name,
-                category_id,
-                values["note"] or None,
-                _now_iso(),
-                entry_id,
-            ),
-        )
-        conn.commit()
+        update_entry(conn, user["id"], entry_id, row, clean, values)
         request.session["flash"] = "Entry updated."
         return RedirectResponse(f"/?month={clean['when'].strftime('%Y-%m')}", status_code=303)
 
@@ -605,14 +914,7 @@ def create_app(
         user: sqlite3.Row = Depends(current_user),
     ):
         security.verify_csrf(request.session, csrf)
-        cursor = conn.execute(
-            "UPDATE entries SET status = 'rejected', updated_at = ? "
-            "WHERE id = ? AND user_id = ? AND status != 'rejected'",
-            (_now_iso(), entry_id, user["id"]),
-        )
-        conn.commit()
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Entry not found.")
+        delete_entry_row(conn, user["id"], entry_id)
         request.session["flash"] = "Entry deleted."
         return RedirectResponse("/", status_code=303)
 
@@ -707,6 +1009,18 @@ def create_app(
             "Category hidden from the pickers." if hide else "Category shown again.",
         )
 
+    @app.post("/categories/{category_id}/delete")
+    def categories_delete(
+        request: Request,
+        category_id: int,
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return category_action(
+            request, csrf, lambda: categories.delete(conn, user["id"], category_id), "Category deleted."
+        )
+
     @app.post("/categories/{category_id}/move")
     def categories_move(
         request: Request,
@@ -743,6 +1057,7 @@ def create_app(
                     user_id=user_id,
                     today=config.today(),
                     llm_budget=max(0, notify_limit - used),
+                    categorizer=categorizer,
                     **clean,
                 )
         except Exception:
@@ -802,6 +1117,68 @@ def create_app(
         with closing(db.connect(app.state.db_path)) as conn:
             return JSONResponse({"packages": [row["package"] for row in notify.list_apps(conn, user["id"])]})
 
+    @app.get("/api/photos/albums")
+    def api_photo_albums(request: Request):
+        """The phone albums to watch for slips. The phone sends no photo from any other album."""
+        user = session_user(request)
+        if user is None:
+            return unauthorized()
+        with closing(db.connect(app.state.db_path)) as conn:
+            return JSONResponse({"albums": [row["album"] for row in notify.list_albums(conn, user["id"])]})
+
+    photo_lock = threading.Lock()  # the reader takes one photo at a time
+
+    @app.post("/api/photos")
+    def api_photos(
+        request: Request,
+        file: UploadFile = File(...),
+        album: str = Form(""),
+        taken_at: str = Form(""),
+    ):
+        """One photo from the phone. Answers after reading it, so the phone knows whether to retry."""
+        user = session_user(request)
+        if user is None:
+            return unauthorized()
+        # A custom header cannot be sent by another site's form, the second guard after SameSite=Strict.
+        if request.headers.get("x-expense-app") != "1":
+            return JSONResponse({"error": "Send this from the Expense app."}, status_code=415)
+        album = " ".join(album.split())[: notify.MAX_ALBUM_NAME]
+        with closing(db.connect(app.state.db_path)) as conn:
+            if not notify.album_allowed(conn, user["id"], album):
+                return JSONResponse({"status": "ignored", "reason": "album is not on the allow-list"})
+            disabled = disabled_reason(user)
+            if disabled:
+                return JSONResponse({"error": disabled}, status_code=503)
+            since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+            used = conn.execute(
+                "SELECT COUNT(*) FROM source_items WHERE user_id = ? AND source_type = 'photo' AND created_at >= ?",
+                (user["id"], since),
+            ).fetchone()[0]
+            if used >= config.photo_daily_limit():
+                return JSONResponse({"error": "Daily limit of slip photos reached."}, status_code=429)
+            raw = file.file.read(extract.MAX_UPLOAD_BYTES + 1)
+            if len(raw) > extract.MAX_UPLOAD_BYTES:
+                return JSONResponse({"error": "The photo is larger than 10 MB."}, status_code=413)
+            try:
+                image, _ = extract.sanitize_image(raw)
+            except extract.ExtractionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=422)
+            if not photo_lock.acquire(timeout=120):
+                return JSONResponse({"error": "The reader is busy."}, status_code=503)
+            try:
+                result = ingest.process_photo(
+                    conn, extractor, user_id=int(user["id"]), image=image, album=album,
+                    taken_at=notify.parse_time(taken_at), today=config.today(), categorizer=categorizer,
+                )  # fmt: skip
+            except extract.ExtractionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=502)
+            except Exception:
+                logging.getLogger("expense.photos").exception("photo processing failed")
+                return JSONResponse({"error": "Reading the photo failed."}, status_code=502)
+            finally:
+                photo_lock.release()
+        return JSONResponse({"status": result})
+
     @app.get("/api/app/latest")
     def api_app_latest(request: Request):
         if session_user(request) is None:
@@ -828,7 +1205,12 @@ def create_app(
         return render(
             request,
             "devices.html",
-            {"apps": notify.list_apps(conn, user["id"]), "error": error, "disabled": disabled_reason(user)},
+            {
+                "apps": notify.list_apps(conn, user["id"]),
+                "albums": notify.list_albums(conn, user["id"]),
+                "error": error,
+                "disabled": disabled_reason(user),
+            },
             status=status,
         )
 
@@ -873,6 +1255,30 @@ def create_app(
     ):
         return devices_action(
             request, csrf, lambda: notify.remove_app(conn, user["id"], package.strip()), "App removed."
+        )
+
+    @app.post("/devices/albums/add")
+    def devices_album_add(
+        request: Request,
+        album: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return devices_action(
+            request, csrf, lambda: notify.add_album(conn, user["id"], album) or True, "Album added."
+        )
+
+    @app.post("/devices/albums/remove")
+    def devices_album_remove(
+        request: Request,
+        album: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        return devices_action(
+            request, csrf, lambda: notify.remove_album(conn, user["id"], album.strip()), "Album removed."
         )
 
     # ---- recurring entries ---------------------------------------------------------------
@@ -1039,6 +1445,7 @@ def create_app(
     def import_upload(
         request: Request,
         csrf: str = Form(""),
+        password: str = Form(""),  # only for PDF statements; used to open the file and never stored
         file: UploadFile = File(...),
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
@@ -1046,7 +1453,7 @@ def create_app(
         security.verify_csrf(request.session, csrf)
         data = file.file.read(statement.MAX_BYTES + 1)
         try:
-            table = statement.read_table(file.filename or "", data)
+            table = statement.read_table(file.filename or "", data, password)
         except statement.StatementError as exc:
             return render_import_upload(request, conn, user, str(exc), status=400)
         previous = imports.already_imported(conn, user["id"], table)
@@ -1282,6 +1689,47 @@ def create_app(
             status=status,
         )
 
+    def receive_receipt(conn: sqlite3.Connection, user: sqlite3.Row, raw: bytes) -> tuple[str | None, str | None, int]:
+        """Store and read one receipt photo. Returns (upload id, None, 200) or (None, message, HTTP status)."""
+        purge_stale(conn, user["id"])
+        since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+        used = conn.execute(
+            "SELECT COUNT(*) AS n FROM receipt_uploads WHERE user_id = ? AND created_at >= ?",
+            (user["id"], since),
+        ).fetchone()["n"]
+        if used >= limit_per_day:
+            return None, "Daily limit of receipt photos reached. Try tomorrow.", 429
+        try:
+            image, media_type = extract.sanitize_image(raw)
+        except extract.ExtractionError as exc:
+            return None, str(exc), 400
+        upload_id = uuid.uuid4().hex
+        receipts_dir.mkdir(parents=True, exist_ok=True)
+        image_path = receipts_dir / f"{upload_id}.jpg"
+        image_path.write_bytes(image)
+        now = _now_iso()
+        conn.execute(
+            "INSERT INTO receipt_uploads (id, user_id, status, image_path, created_at, updated_at) "
+            "VALUES (?, ?, 'pending', ?, ?, ?)",
+            (upload_id, user["id"], str(image_path), now, now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM receipt_uploads WHERE id = ?", (upload_id,)).fetchone()
+        try:
+            result = extract.validate_extraction(extractor.extract(image, media_type, config.today()), config.today())
+        except extract.ExtractionError as exc:
+            close_upload(conn, row, "failed", str(exc))
+            return None, str(exc), 502
+        except Exception:
+            close_upload(conn, row, "failed", "unexpected error")
+            return None, "Reading the image failed unexpectedly.", 502
+        conn.execute(
+            "UPDATE receipt_uploads SET extraction_json = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(asdict(result)), _now_iso(), upload_id),
+        )
+        conn.commit()
+        return upload_id, None, 200
+
     @app.get("/receipt", response_class=HTMLResponse)
     def receipt_form(
         request: Request,
@@ -1301,49 +1749,10 @@ def create_app(
         security.verify_csrf(request.session, csrf)
         if disabled_reason(user):
             return render_upload_page(request, conn, user, status=403)
-        purge_stale(conn, user["id"])
-        since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
-        used = conn.execute(
-            "SELECT COUNT(*) AS n FROM receipt_uploads WHERE user_id = ? AND created_at >= ?",
-            (user["id"], since),
-        ).fetchone()["n"]
-        if used >= limit_per_day:
-            return render_upload_page(
-                request, conn, user, "Daily limit of receipt photos reached. Try tomorrow.", 429
-            )
         raw = file.file.read(extract.MAX_UPLOAD_BYTES + 1)
-        try:
-            image, media_type = extract.sanitize_image(raw)
-        except extract.ExtractionError as exc:
-            return render_upload_page(request, conn, user, str(exc), 400)
-
-        upload_id = uuid.uuid4().hex
-        receipts_dir.mkdir(parents=True, exist_ok=True)
-        image_path = receipts_dir / f"{upload_id}.jpg"
-        image_path.write_bytes(image)
-        now = _now_iso()
-        conn.execute(
-            "INSERT INTO receipt_uploads (id, user_id, status, image_path, created_at, updated_at) "
-            "VALUES (?, ?, 'pending', ?, ?, ?)",
-            (upload_id, user["id"], str(image_path), now, now),
-        )
-        conn.commit()
-        row = conn.execute("SELECT * FROM receipt_uploads WHERE id = ?", (upload_id,)).fetchone()
-        try:
-            result = extract.validate_extraction(
-                extractor.extract(image, media_type, config.today()), config.today()
-            )
-        except extract.ExtractionError as exc:
-            close_upload(conn, row, "failed", str(exc))
-            return render_upload_page(request, conn, user, str(exc), 502)
-        except Exception:
-            close_upload(conn, row, "failed", "unexpected error")
-            return render_upload_page(request, conn, user, "Reading the image failed unexpectedly.", 502)
-        conn.execute(
-            "UPDATE receipt_uploads SET extraction_json = ?, updated_at = ? WHERE id = ?",
-            (json.dumps(asdict(result)), _now_iso(), upload_id),
-        )
-        conn.commit()
+        upload_id, error, status = receive_receipt(conn, user, raw)
+        if error:
+            return render_upload_page(request, conn, user, error, status)
         return RedirectResponse(f"/receipt/{upload_id}", status_code=303)
 
     @app.get("/receipt/{upload_id}", response_class=HTMLResponse)
@@ -1427,13 +1836,7 @@ def create_app(
     # ---- review queue (mail, later notifications) ----------------------------------------
 
     def get_pending_entry(conn: sqlite3.Connection, user: sqlite3.Row, entry_id: str) -> sqlite3.Row:
-        row = conn.execute(
-            "SELECT * FROM entries WHERE id = ? AND user_id = ? AND status = 'pending_review'",
-            (entry_id, user["id"]),
-        ).fetchone()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Not found.")
-        return row
+        return pending_entry(conn, user["id"], entry_id)
 
     def get_pending_source(conn: sqlite3.Connection, user: sqlite3.Row, source_id: str) -> sqlite3.Row:
         row = conn.execute(
@@ -1450,45 +1853,26 @@ def create_app(
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
-        pending = []
-        for row in conn.execute(
-            "SELECT e.*, s.subject AS src_subject, s.sender_domain AS src_domain "
-            "FROM entries e LEFT JOIN source_items s ON s.id = e.source_item_id "
-            "WHERE e.user_id = ? AND e.status = 'pending_review' "
-            "ORDER BY e.occurred_on DESC, e.created_at DESC",
-            (user["id"],),
-        ).fetchall():
-            similar = []
-            if row["dedupe_flag"] == "possible_duplicate":
-                when = date.fromisoformat(row["occurred_on"])
-                similar = conn.execute(
-                    "SELECT id, occurred_on, counterparty, status, txn_ref_raw FROM entries "
-                    "WHERE user_id = ? AND id != ? AND direction = ? AND amount_minor = ? "
-                    "AND status != 'rejected' AND occurred_on BETWEEN ? AND ?",
-                    (
-                        user["id"],
-                        row["id"],
-                        row["direction"],
-                        row["amount_minor"],
-                        (when - timedelta(days=1)).isoformat(),
-                        (when + timedelta(days=1)).isoformat(),
-                    ),
-                ).fetchall()
-            pending.append({"entry": row, "similar": similar})
-        details = conn.execute(
-            "SELECT id, subject, sender_domain, received_at FROM source_items "
-            "WHERE user_id = ? AND decision = 'pending' ORDER BY created_at DESC",
-            (user["id"],),
-        ).fetchall()
+        pending, details = review_items(conn, user["id"])
         return render(request, "review.html", {"pending": pending, "details": details})
 
-    def set_entry_status(request, conn, user, entry_id, status, message):
-        row = get_pending_entry(conn, user, entry_id)
-        conn.execute(
-            "UPDATE entries SET status = ?, updated_at = ? WHERE id = ?", (status, _now_iso(), row["id"])
-        )
-        conn.commit()
+    def set_entry_status(request, conn, user, entry_id, status, message, next_url=""):
+        set_status(conn, user["id"], entry_id, status)
         request.session["flash"] = message
+        # Only a path on this site is allowed as the place to go back to.
+        local = next_url.startswith("/") and not next_url.startswith("//") and "\\" not in next_url
+        return RedirectResponse(next_url if local else "/review", status_code=303)
+
+    @app.post("/review/confirm-all")
+    def confirm_all(
+        request: Request,
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        done = confirm_all_pending(conn, user["id"])
+        request.session["flash"] = f"Confirmed {done} entr{'y' if done == 1 else 'ies'}."
         return RedirectResponse("/review", status_code=303)
 
     @app.post("/entries/{entry_id}/confirm")
@@ -1496,22 +1880,24 @@ def create_app(
         request: Request,
         entry_id: str,
         csrf: str = Form(""),
+        next: str = Form(""),
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
         security.verify_csrf(request.session, csrf)
-        return set_entry_status(request, conn, user, entry_id, "confirmed", "Entry confirmed.")
+        return set_entry_status(request, conn, user, entry_id, "confirmed", "Entry confirmed.", next)
 
     @app.post("/entries/{entry_id}/reject")
     def reject_entry(
         request: Request,
         entry_id: str,
         csrf: str = Form(""),
+        next: str = Form(""),
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
         security.verify_csrf(request.session, csrf)
-        return set_entry_status(request, conn, user, entry_id, "rejected", "Entry rejected.")
+        return set_entry_status(request, conn, user, entry_id, "rejected", "Entry rejected.", next)
 
     @app.post("/entries/{entry_id}/merge")
     def merge_entry(
@@ -1524,24 +1910,7 @@ def create_app(
     ):
         """The owner says this pending entry is the same payment as `target`."""
         security.verify_csrf(request.session, csrf)
-        row = get_pending_entry(conn, user, entry_id)
-        other = conn.execute(
-            "SELECT id FROM entries WHERE id = ? AND user_id = ? AND id != ? AND status != 'rejected'",
-            (target, user["id"], entry_id),
-        ).fetchone()
-        if other is None:
-            raise HTTPException(status_code=404, detail="Entry to merge into was not found.")
-        if row["source_item_id"]:
-            entries.link_source(conn, other["id"], row["source_item_id"], "manual_matched")
-            conn.execute(
-                "UPDATE source_items SET decision = 'matched', entry_id = ? WHERE id = ?",
-                (other["id"], row["source_item_id"]),
-            )
-        conn.execute(
-            "UPDATE entries SET status = 'rejected', dedupe_flag = 'none', updated_at = ? WHERE id = ?",
-            (_now_iso(), row["id"]),
-        )
-        conn.commit()
+        merge_pending(conn, user["id"], entry_id, target)
         request.session["flash"] = "Merged into the existing entry."
         return RedirectResponse("/review", status_code=303)
 
@@ -1600,23 +1969,7 @@ def create_app(
                 save_url=f"/inbox/{source_id}/save", discard_url=f"/inbox/{source_id}/discard",
                 title=f"Complete details: {row['subject'] or 'email'}", error=error, status=400,
             )  # fmt: skip
-        entry_id = entries.add_entry(
-            conn,
-            user["id"],
-            direction=clean["direction"],
-            amount_minor=clean["minor"],
-            occurred_on=clean["when"],
-            counterparty=values["counterparty"],
-            category=values["category"],
-            note=values["note"],
-            txn_ref_raw=extraction.get("transaction_ref"),
-            source_item_id=source_id,
-        )
-        entries.link_source(conn, entry_id, source_id, "created")
-        conn.execute(
-            "UPDATE source_items SET decision = 'saved', entry_id = ? WHERE id = ?", (entry_id, source_id)
-        )
-        conn.commit()
+        save_source_entry(conn, user["id"], source_id, extraction, clean, values)
         request.session["flash"] = "Saved from email."
         return RedirectResponse("/review", status_code=303)
 
@@ -1630,9 +1983,23 @@ def create_app(
     ):
         security.verify_csrf(request.session, csrf)
         get_pending_source(conn, user, source_id)
-        conn.execute("UPDATE source_items SET decision = 'discarded' WHERE id = ?", (source_id,))
-        conn.commit()
+        discard_source(conn, source_id)
         request.session["flash"] = "Item discarded."
         return RedirectResponse("/review", status_code=303)
 
+    # JSON API for the native Android app. It shares the logic above through these helpers.
+    app.include_router(
+        api.make_router(
+            get_db,
+            SimpleNamespace(
+                disabled_reason=disabled_reason,
+                get_upload=get_upload,
+                close_upload=close_upload,
+                purge_stale=purge_stale,
+                review_values=review_values,
+                receive_receipt=receive_receipt,
+                get_pending_source=get_pending_source,
+            ),
+        )
+    )
     return app

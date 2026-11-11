@@ -48,25 +48,60 @@ python -m app.users list
 
 ## Receipt photos (Phase 2)
 
-`/receipt` takes a photo, strips location data, and asks Claude Haiku (`claude-haiku-5-5`) to read it
-through the Claude Code CLI: `claude -p` with every tool disabled, the image sent as a base64
-block, JSON schema output, run from an empty temporary folder. The owner always checks the result
-on a review page before anything is saved, and the photo is deleted afterwards.
+`/receipt` takes a photo, strips location data, and asks Gemini to read it through the Antigravity
+CLI (`agy -p`, the successor of the Gemini CLI; Google closed Google sign-in in the Gemini CLI for
+personal accounts). The photo and a JSON schema are put in an empty temporary folder and the answer
+is validated again by the app. `agy` has its own tools and no switch to turn them off, so the guards
+are the empty folder, default permissions (nothing is auto-approved), a hard timeout, and treating
+anything but a clean SUCCESS as a failure. The owner always checks the result on a review page
+before anything is saved, and the photo is deleted afterwards.
 
-Switching it on (the owner does the login, credentials are never copied between machines):
+Switching it on (the owner does the sign-in; credentials are never copied between machines):
 
-1. On the server: `ssh -t thyme@192.168.1.10 ~/.local/bin/claude` and sign in with the
-   subscription (browser link). Do not set `ANTHROPIC_API_KEY`; the app removes it from the
-   environment of the child process so billing stays on the login.
-2. In `~/expense-tracker/.env` add `EXPENSE_CLAUDE_ENABLED=1`,
-   `EXPENSE_CLAUDE_BIN=/home/thyme/.local/bin/claude` and `EXPENSE_EXTRACT_USERS=owner`.
-3. `systemctl --user restart expense-tracker`.
+1. Run `agy` once on the machine that runs the app and sign in with Google.
+2. In `.env` add `EXPENSE_READER_ENABLED=1` and `EXPENSE_EXTRACT_USERS=owner`
+   (`EXPENSE_AGY_BIN` if `agy` is not on the PATH, `EXPENSE_READER_MODEL` to change the model;
+   list ids with `agy models`).
+3. Restart the app.
 
-Terms: Anthropic allows using your own subscription for your own use of Claude Code, but not
-routing other people's requests through it. That is why only users named in
-`EXPENSE_EXTRACT_USERS` get the feature. A friend's receipts need their own login or an API key
-(`EXPENSE_CLAUDE_USE_API_KEY=1`). Each photo uses a little of the plan's usage limit (about 4-8
-seconds per photo with `--effort low`); `EXPENSE_RECEIPT_DAILY_LIMIT` caps it.
+Privacy: receipt photos and the text of receipt mails and notifications (amounts, dates, references)
+go to Google under the terms of the signed-in account. Free personal use may let Google use them to
+improve its products. `agy` also keeps a local conversation history under `~/.gemini/antigravity-cli`
+on that machine; it holds the same text and is not covered by the app's cleanup.
+Each item takes roughly 5-20 seconds; `EXPENSE_RECEIPT_DAILY_LIMIT` caps the photos.
+
+Slip photos from the phone (Android app 1.5): the owner picks albums (for example Screenshots) on the
+Phone notifications and photos page. The app sends every new picture from those albums to
+`POST /api/photos`; the reader decides whether each one is a payment slip or receipt, and real ones
+wait in Review. Pictures in other albums never leave the phone, and the server does not keep any
+picture. The same privacy note applies: a slip shows names, account numbers and amounts, and Google
+reads it. `EXPENSE_PHOTO_DAILY_LIMIT` (default 40 per user per day) caps these reads.
+
+## Statement import (CSV, Excel, K PLUS and TrueMoney PDF)
+
+`/import` takes a statement, lets you map its columns, and creates entries that wait in Review.
+K PLUS (KBank) and TrueMoney Wallet exports only come as password-protected PDFs, so those are read
+directly (`app/statement_pdf.py`): type the PDF password on the upload form. It is used to open the
+file and is never saved. The bank is detected from the file and the columns come pre-filled.
+
+- Every row is checked against the balance printed on the statement (and K PLUS also against the
+  totals printed on the first page). If anything does not add up the whole file is refused with the
+  date, time and page of the row, so a misread layout cannot put wrong money in.
+- Moves between your own accounts are left out so nothing is counted twice: TrueMoney top-ups from
+  KBank, K PLUS payments to TrueMoney, and K PLUS transfers to or from your own name. The result page
+  shows how many were left out.
+- Each row gets a stable reference (account + date/time + balance), so importing a later statement
+  that overlaps an earlier one finds the repeated rows as duplicates.
+- K PLUS payee names are cleaned (`Paid for Ref X5526 HOMEPRO` becomes `HOMEPRO`). Debit card
+  spending shows no shop name on the statement, and TrueMoney only shows merchant codes.
+- Card refunds on K PLUS (Error Correction, Automatic Deposit, Refunded from Debit Card) are listed as
+  income and matched to the card payment they reverse (same amount, up to 45 days earlier, latest first).
+  A matched pair is tagged "Offset" and counts as nothing in the totals and stats. If either side is
+  rejected or deleted, the other counts again. A refund with no matching payment stays plain income.
+- Payments of the same amount inside one import are not flagged as "similar" when their references
+  differ (six 29.00 coffees in a day). A similar entry from another source, such as a phone
+  notification, is still flagged.
+- A new bank layout or a changed PDF design makes the reader refuse the file; it never guesses.
 
 ## Mail (Phase 3)
 
@@ -74,9 +109,9 @@ seconds per photo with `--effort low`); `EXPENSE_RECEIPT_DAILY_LIMIT` caps it.
 secrets file it opens the INBOX read-only over IMAP (EXAMINE, `BODY.PEEK`, so nothing in the
 mailbox can change), then for every new message:
 
-1. Messages with a one-time code are dropped on the server and never sent to Claude.
+1. Messages with a one-time code are dropped on the server and never sent to the reader.
 2. Anything that does not look like a receipt (no keyword, sender not in `senders.txt`) is ignored.
-3. The rest is read by Claude (same locked-down CLI call as photos, text input).
+3. The rest is read by Gemini through `agy` (same call as photos, text in the prompt).
 4. Duplicates are found by date + amount + transaction number. A match is attached to the existing
    entry. A missing reference or an estimated date goes to review instead of being guessed.
 5. New entries are created as `pending_review` and do not count in totals until the owner confirms

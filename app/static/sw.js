@@ -1,7 +1,7 @@
 // Service worker: makes the app installable and shows a plain offline page.
 // It only ever stores static files (styles, icons, the offline page). Pages, forms and anything
 // with financial data always go to the server and are never cached here.
-const CACHE = "shell-v1";
+const CACHE = "shell-v2";
 const SHELL = [
   "/static/style.css",
   "/static/category-picker.js",

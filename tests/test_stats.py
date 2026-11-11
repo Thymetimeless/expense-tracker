@@ -152,7 +152,7 @@ def test_list_filters(authed, db_file):
 
     def page(**params):
         query = "&".join(f"{k}={v}" for k, v in params.items())
-        return authed.get(f"/?month=2026-11&{query}").text
+        return authed.get(f"/entries?month=2026-11&{query}").text
 
     assert "Noodle Bar" in page(q="NOODLE") and "Shell" not in page(q="noodle")
     assert "Noodle Bar" in page(q="lunch")
@@ -169,11 +169,11 @@ def test_list_filters(authed, db_file):
 
 def test_bad_amount_filter_shows_message_not_error(authed, db_file):
     add(db_file, uid(db_file), 5000, "dining", payee="Noodle Bar")
-    response = authed.get("/?month=2026-11&min_amount=abc")
+    response = authed.get("/entries?month=2026-11&min_amount=abc")
     assert response.status_code == 200
     assert "Amount filters must be numbers" in response.text and "Noodle Bar" in response.text
 
 
 def test_month_links_keep_filters(authed):
-    html = authed.get("/?month=2026-11&q=grab&direction=expense").text
-    assert "/?month=2026-10&amp;" in html and "q=grab" in html
+    html = authed.get("/entries?month=2026-11&q=grab&direction=expense").text
+    assert "/entries?month=2026-10&amp;" in html and "q=grab" in html

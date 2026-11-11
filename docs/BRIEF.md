@@ -7,9 +7,10 @@ Status: brief only. Implementation not started. Plan first, then wait for approv
 ## Requirements
 
 1. Add income and expense entries manually.
-2. Upload a photo of a receipt, run `claude-haiku-5-5` on it, and create income/expense entries from the result.
+2. Upload a photo of a receipt, read it with Gemini through the Antigravity CLI (`agy`), and create income/expense entries from the result.
 3. Read 2 of the owner's email accounts. For each incoming email, decide whether it is a receipt. If it is and it is not a duplicate, create an entry.
 4. Read the owner's phone notifications. For each notification from an allow-listed app, decide whether it is a receipt. If it is and it is not a duplicate, create an entry.
+5. Read new pictures in phone albums the owner allows (for example Screenshots). For each picture that could be a slip, decide whether it is a payment slip or receipt. If it is and it is not a duplicate, create an entry that waits in Review.
 
 ## Duplicate rule (items 3 and 4)
 

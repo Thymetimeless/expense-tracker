@@ -14,6 +14,11 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# Entries that cancel out with a live partner (a refund and its payment) do not count in totals.
+# Self-healing: if the partner is rejected or deleted the entry counts again.
+NOT_OFFSET = "(offset_with IS NULL OR offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected'))"
+
+
 def add_entry(
     conn: sqlite3.Connection,
     user_id: int,
@@ -31,6 +36,7 @@ def add_entry(
     occurred_on_estimated: bool = False,
     dedupe_flag: str = "none",
     import_batch_id: str | None = None,
+    category_source: str | None = None,
 ) -> str:
     """Insert one entry and return its id. The caller commits."""
     entry_id = uuid.uuid4().hex
@@ -40,8 +46,8 @@ def add_entry(
         "INSERT INTO entries (id, user_id, direction, amount_minor, occurred_on, "
         "occurred_on_estimated, counterparty, category, category_id, note, status, txn_ref, "
         "txn_ref_raw, dedupe_flag, receipt_upload_id, source_item_id, import_batch_id, "
-        "created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "created_at, updated_at, category_source) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             entry_id,
             user_id,
@@ -62,6 +68,7 @@ def add_entry(
             import_batch_id,
             now,
             now,
+            category_source if category else None,
         ),
     )
     return entry_id

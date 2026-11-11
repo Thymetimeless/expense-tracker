@@ -9,6 +9,8 @@
   <div><span class="label">Flagged similar</span><span class="num">{{ result.flagged }}</span></div>
   <div><span class="label">Exact duplicates skipped</span><span class="num">{{ result.duplicates }}</span></div>
   <div><span class="label">Rows not read</span><span class="num">{{ result.skipped }}</span></div>
+  {% if result.left_out %}<div><span class="label">Own transfers left out</span><span class="num">{{ result.left_out }}</span></div>{% endif %}
+  {% if result.offset %}<div><span class="label">Refunds matched to a payment</span><span class="num">{{ result.offset }}</span></div>{% endif %}
 </section>
 
 {% if result.skipped_examples %}

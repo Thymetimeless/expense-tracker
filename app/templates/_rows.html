@@ -1,0 +1,26 @@
+{# One entry as a list row. Pending rows get Confirm/Edit; "next" is where Confirm returns to.
+   show_date is false under a day header that already names the day. #}
+{% macro entry_row(e, next, csrf, show_date=true) %}
+<div class="row entry">
+  <span class="avatar" aria-hidden="true">{{ e.counterparty|initial }}</span>
+  <span class="main">
+    <a class="who{{ '' if e.counterparty else ' muted' }}" href="/entries/{{ e.id }}/edit">{{ e.counterparty or '(no payee)' }}</a>
+    <span class="meta">{% if show_date %}{{ e.occurred_on|short_day }}{% endif %}{% if e.category %}{% if show_date %} &middot; {% endif %}{{ e.category|cap }}{% if e.category_source %} <span class="badge src">Suggested</span>{% endif %}{% endif %}
+      {% if e.status == 'pending_review' %}<span class="badge review">Needs review</span>{% endif %}
+      {% if e.offset_with %}<span class="badge src" title="A refund and the payment it reverses cancel out">Offset</span>{% endif %}
+      {% if e.source %}<span class="badge src">{{ e.source }}</span>{% endif %}</span>
+    {% if e.note %}<span class="meta">{{ e.note }}</span>{% endif %}
+  </span>
+  <span class="amt num {{ 'in' if e.direction == 'income' else 'out' }}">{{ '+' if e.direction == 'income' else '-' }}{{ e.amount_minor|money }}</span>
+  {% if e.status == 'pending_review' %}
+  <span class="acts">
+    <form method="post" action="/entries/{{ e.id }}/confirm">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit" class="btn btn-primary small">Confirm</button>
+    </form>
+    <a class="btn small" href="/entries/{{ e.id }}/edit">Edit</a>
+  </span>
+  {% endif %}
+</div>
+{% endmacro %}

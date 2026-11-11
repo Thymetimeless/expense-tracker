@@ -23,31 +23,55 @@ def today() -> date:
     return datetime.now(TZ).date()
 
 
-def claude_enabled() -> bool:
-    """Receipt reading is off until EXPENSE_CLAUDE_ENABLED=1 (owner has logged in to Claude)."""
-    return os.environ.get("EXPENSE_CLAUDE_ENABLED", "0") == "1"
+def gemini_key() -> str:
+    """Free-tier Gemini API key for category suggestions. Empty = suggestions off."""
+    return os.environ.get("EXPENSE_GEMINI_KEY", "").strip()
+
+
+def gemini_model() -> str:
+    return os.environ.get("EXPENSE_GEMINI_MODEL", "gemini-flash-latest").strip()
+
+
+def gemini_daily_limit() -> int:
+    return int(os.environ.get("EXPENSE_GEMINI_DAILY_LIMIT", "100"))
+
+
+def photo_daily_limit() -> int:
+    """Slip photos read per user per day (each one is a reader call)."""
+    return int(os.environ.get("EXPENSE_PHOTO_DAILY_LIMIT", "40"))
+
+
+def reader_enabled() -> bool:
+    """Receipt reading is off until EXPENSE_READER_ENABLED=1 (the owner has signed in to agy)."""
+    return os.environ.get("EXPENSE_READER_ENABLED", "0") == "1"
 
 
 def extract_users() -> set[str]:
     """Usernames allowed to use receipt reading (lower case).
 
-    Anthropic's terms allow your own subscription for your own use, not for routing other
-    people's requests through it, so the default is nobody and each person is listed on purpose.
+    The reader runs on the owner's own Google sign-in, so the default is nobody and each person
+    is listed on purpose.
     """
     raw = os.environ.get("EXPENSE_EXTRACT_USERS", "")
     return {name.strip().lower() for name in raw.split(",") if name.strip()}
 
 
-def claude_command() -> list[str]:
-    return os.environ.get("EXPENSE_CLAUDE_BIN", "claude").split()
+def reader_command() -> list[str]:
+    return os.environ.get("EXPENSE_AGY_BIN", "agy").split()
+
+
+def reader_model() -> str:
+    from .extract import MODEL
+
+    return os.environ.get("EXPENSE_READER_MODEL", MODEL).strip()
 
 
 def receipt_daily_limit() -> int:
     return int(os.environ.get("EXPENSE_RECEIPT_DAILY_LIMIT", "30"))
 
 
-def claude_timeout() -> int:
-    return int(os.environ.get("EXPENSE_CLAUDE_TIMEOUT", "90"))
+def reader_timeout() -> int:
+    return int(os.environ.get("EXPENSE_READER_TIMEOUT", "90"))
 
 
 def mail_secrets_path() -> Path:
@@ -74,7 +98,3 @@ def notify_daily_limit() -> int:
     """Most phone notifications read by the model per user in 24 hours."""
     return int(os.environ.get("EXPENSE_NOTIFY_DAILY_LIMIT", "60"))
 
-
-def keep_api_key() -> bool:
-    """Only for owners who deliberately choose API-key billing instead of the login."""
-    return os.environ.get("EXPENSE_CLAUDE_USE_API_KEY", "0") == "1"

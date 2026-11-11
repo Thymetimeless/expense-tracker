@@ -1,25 +1,26 @@
 """Turning one email into a source item, and possibly an entry.
 
 Order for every message: skip if seen, skip if the same text was seen, filter locally (OTP and
-non-receipts never reach Claude), read it with Claude, check for duplicates, then create an entry
+non-receipts never reach the reader), read it with the reader, check for duplicates, then create an entry
 that waits for the owner's confirmation. Nothing is confirmed automatically.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import uuid
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import config, dedupe, entries, extract, mail
+from . import categorize, config, dedupe, entries, extract, mail
 
 SUBJECT_KEEP_DAYS = 14
 
 
 class LimitReached(Exception):
-    """The daily cap on Claude calls was hit; stop and try again later."""
+    """The daily cap on reader calls was hit; stop and try again later."""
 
 
 def _insert_source(
@@ -94,6 +95,7 @@ def process_message(
     today: date,
     allowed_domains: set[str] | frozenset[str] = frozenset(),
     llm_budget: int = 1_000_000,
+    categorizer: categorize.Categorizer | None = None,
 ) -> str:
     """Handle one message and return what was decided. Commits its own work."""
     if conn.execute(
@@ -147,10 +149,14 @@ def process_message(
         user_id=user_id,
         found=found,
         fallback_date=parsed.sent_at.astimezone(config.TZ).date(),
+        categorizer=categorizer,
     )
 
 
-def _settle(conn: sqlite3.Connection, record, *, user_id: int, found: extract.Extraction, fallback_date: date) -> str:
+def _settle(
+    conn: sqlite3.Connection, record, *, user_id: int, found: extract.Extraction, fallback_date: date,
+    categorizer: categorize.Categorizer | None = None,
+) -> str:
     """Everything after the model has read an item: record it, check duplicates, create the entry.
 
     `record(decision, **fields)` stores the source row and returns its id. Shared by mail and
@@ -184,6 +190,7 @@ def _settle(conn: sqlite3.Connection, record, *, user_id: int, found: extract.Ex
         conn.commit()
         return "matched"
 
+    category, category_source = categorize.suggest(conn, user_id, found.counterparty, found.direction, categorizer)
     entry_id = entries.add_entry(
         conn,
         user_id,
@@ -191,6 +198,8 @@ def _settle(conn: sqlite3.Connection, record, *, user_id: int, found: extract.Ex
         amount_minor=found.amount_minor,
         occurred_on=when,
         counterparty=found.counterparty,
+        category=category,
+        category_source=category_source,
         note=found.description,
         status="pending_review",
         txn_ref_raw=found.transaction_ref,
@@ -217,11 +226,12 @@ def process_notification(
     key: str | None,
     today: date,
     llm_budget: int = 1_000_000,
+    categorizer: categorize.Categorizer | None = None,
 ) -> str:
     """Handle one phone notification from an allow-listed app. Commits its own work.
 
     Same order as mail: skip if seen, skip if the same text was seen, drop one-time codes locally,
-    redact card numbers, read with Claude, check duplicates, then wait for the owner's check.
+    redact card numbers, read with the reader, check duplicates, then wait for the owner's check.
     """
     from . import notify  # local import: notify has no dependency on this module
 
@@ -299,5 +309,53 @@ def process_notification(
         return "error"
 
     return _settle(
-        conn, record, user_id=user_id, found=found, fallback_date=posted_at.astimezone(config.TZ).date()
+        conn, record, user_id=user_id, found=found, fallback_date=posted_at.astimezone(config.TZ).date(),
+        categorizer=categorizer,
+    )
+
+
+def process_photo(
+    conn: sqlite3.Connection,
+    extractor: extract.Extractor,
+    *,
+    user_id: int,
+    image: bytes,
+    album: str,
+    taken_at: datetime,
+    today: date,
+    categorizer: categorize.Categorizer | None = None,
+) -> str:
+    """Read one photo from an allowed phone album and say what it was. Commits its own work.
+
+    `image` is already sanitized JPEG bytes and is never stored. A photo that is not a payment slip or
+    receipt is remembered by its hash only, so it is never read twice. A reader failure raises
+    ExtractionError and records nothing, so the phone sends the same photo again later.
+    """
+    chash = hashlib.sha256(image).hexdigest()
+    if conn.execute(
+        "SELECT 1 FROM source_items WHERE user_id = ? AND source_type = 'photo' AND external_id = ?",
+        (user_id, chash),
+    ).fetchone():
+        return "seen"
+
+    def record(decision: str, **fields) -> str:
+        source_id = uuid.uuid4().hex
+        conn.execute(
+            "INSERT INTO source_items (id, user_id, account_id, source_type, external_id, message_id, "
+            "content_hash, sender_domain, subject, received_at, prefilter_result, prefilter_rule, "
+            "decision, extraction_json, entry_id, error, created_at, purge_after) "
+            "VALUES (?, ?, NULL, 'photo', ?, NULL, ?, NULL, ?, ?, 'passed', 'allowed-album', ?, ?, ?, NULL, ?, NULL)",
+            (
+                source_id, user_id, chash, chash, album[:200],
+                taken_at.astimezone(timezone.utc).isoformat(timespec="seconds"), decision,
+                json.dumps(fields["extraction"]) if fields.get("extraction") is not None else None,
+                fields.get("entry_id"), entries.now_iso(),
+            ),
+        )  # fmt: skip
+        return source_id
+
+    found = extract.validate_extraction(extractor.extract(image, "image/jpeg", today), today)
+    return _settle(
+        conn, record, user_id=user_id, found=found, fallback_date=taken_at.astimezone(config.TZ).date(),
+        categorizer=categorizer,
     )
