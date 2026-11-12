@@ -251,3 +251,19 @@ def test_entries_carry_their_exact_time_and_card_check(client, db_file):
     conn.close()
     row = client.get("/api/review").json()["pending"][0]["entry"]
     assert (row["time"], row["card_check"]) == ("12:20", "card")
+
+
+def test_a_flag_with_no_candidate_left_is_cleared_when_the_queue_loads(client, db_file):
+    sign_in(client)
+    conn = db.connect(db_file)
+    uid = conn.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+    from app import entries
+
+    entries.add_entry(conn, uid, direction="expense", amount_minor=4900, occurred_on=config.today(), counterparty="Lonely",
+                      status="pending_review", dedupe_flag="possible_duplicate")  # nothing else of 49.00 exists
+    conn.commit()
+    conn.close()
+    queue = client.get("/api/review").json()
+    assert queue["pending"][0]["entry"]["possible_duplicate"] is False and queue["confirmable_count"] == 1
+    conn = db.connect(db_file)
+    assert conn.execute("SELECT dedupe_flag FROM entries WHERE counterparty = 'Lonely'").fetchone()[0] == "none"

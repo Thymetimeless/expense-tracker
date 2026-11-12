@@ -469,7 +469,13 @@ def review_items(conn: sqlite3.Connection, user_id: int):
                     and dedupe.moments_differ(when, row["occurred_time"], s["occurred_on"], s["occurred_time"])
                 )
             ]
+        if row["dedupe_flag"] == "possible_duplicate" and not similar:
+            # Sources linked after the flag was set (a merge, a late bank text) can leave no candidate: heal it here, so
+            # the entry is not stuck outside "Confirm all" with an empty "might be the same payment" box.
+            conn.execute("UPDATE entries SET dedupe_flag = 'none' WHERE id = ?", (row["id"],))
+            row = {**dict(row), "dedupe_flag": "none"}
         pending.append({"entry": row, "similar": similar})
+    conn.commit()
     details = conn.execute(
         "SELECT id, subject, sender_domain, received_at FROM source_items "
         "WHERE user_id = ? AND decision = 'pending' ORDER BY created_at DESC",
