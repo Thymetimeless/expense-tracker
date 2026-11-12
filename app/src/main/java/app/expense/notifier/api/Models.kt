@@ -26,6 +26,8 @@ data class Entry(
     val offset: Boolean,
     val categoryColor: String? = null,
     val cardWaitUntil: String? = null,
+    val time: String? = null,
+    val cardCheck: String? = null,
 ) {
     val pending: Boolean get() = status == "pending_review"
     val income: Boolean get() = direction == "income"
@@ -46,6 +48,8 @@ data class Entry(
             offset = o.optBoolean("offset"),
             categoryColor = o.str("category_color"),
             cardWaitUntil = o.str("card_wait_until"),
+            time = o.str("time"),
+            cardCheck = o.str("card_check"),
         )
     }
 }
@@ -172,6 +176,7 @@ data class Similar(
     val amountMinor: Long,
     val confirmed: Boolean,
     val sources: List<String>,
+    val cardCheck: String? = null,
 )
 
 data class ReviewItem(
@@ -198,6 +203,7 @@ data class ReviewQueue(val pending: List<ReviewItem>, val details: List<MailDeta
                             it.getString("id"), it.getString("occurred_on"), it.str("occurred_time"), it.str("counterparty"),
                             it.getString("direction"), it.getLong("amount_minor"), it.getString("status") == "confirmed",
                             it.getJSONArray("sources").let { a -> List(a.length()) { i -> a.getString(i) } },
+                            it.str("card_check"),
                         )
                     },
                 )

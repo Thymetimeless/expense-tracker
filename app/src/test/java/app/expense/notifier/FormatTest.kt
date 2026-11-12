@@ -68,4 +68,20 @@ class FormatTest {
         assertEquals(null, Format.noteWithoutCardLabel(" "))
         assertEquals(null, Format.noteWithoutCardLabel(null))
     }
+
+    @Test
+    fun anEntryWithoutAPayeeIsNamedForWhatItIs() {
+        assertEquals("Grab", Format.payeeName("Grab", "card"))
+        assertEquals("Card payment", Format.payeeName(null, "card"))
+        assertEquals("Unknown payee", Format.payeeName(null, "waiting"))
+        assertEquals("Unknown payee", Format.payeeName(null, null))
+    }
+
+    @Test
+    fun theDayLineAddsTheExactTimeWhenThereIsOne() {
+        assertEquals("Nov 5 12:20", Format.dayAndTime("2026-11-05", "2026-11-12", "12:20"))
+        assertEquals("Nov 5", Format.dayAndTime("2026-11-05", "2026-11-12", null))
+        assertEquals("12:20", Format.dayAndTime("2026-11-05", "2026-11-12", "12:20", day = false))
+        assertEquals("", Format.dayAndTime("2026-11-05", "2026-11-12", null, day = false))
+    }
 }

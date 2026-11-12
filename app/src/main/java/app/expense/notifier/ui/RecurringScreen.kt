@@ -86,7 +86,7 @@ fun RecurringScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(Modifier.weight(1f)) {
-                                Text(r.counterparty ?: r.category?.let { Format.capFirst(it) } ?: "(no payee)", fontWeight = FontWeight.SemiBold, color = if (r.active) Tokens.Text else Tokens.Muted)
+                                Text(r.counterparty ?: r.category?.let { Format.capFirst(it) } ?: "Unknown payee", fontWeight = FontWeight.SemiBold, color = if (r.active) Tokens.Text else Tokens.Muted)
                                 Text(
                                     "${r.frequency} from ${r.startDate}" + (r.endDate?.let { " to $it" } ?: "") + (r.category?.let { " · ${Format.capFirst(it)}" } ?: ""),
                                     fontSize = 14.sp, color = Tokens.Muted,

@@ -313,17 +313,14 @@ fun EntryRow(
                 // The amount sits beside the payee, so the date and badges below get the full width and stay on one line.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        e.counterparty ?: "(no payee)", Modifier.weight(1f),
+                        Format.payeeName(e.counterparty, e.cardCheck), Modifier.weight(1f),
                         fontWeight = if (e.counterparty == null) FontWeight.Medium else FontWeight.SemiBold,
                         color = if (e.counterparty == null) Tokens.Muted else Tokens.Text,
                     )
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
-                        if (Format.isCardPayment(e.note)) Text("Card payment", fontSize = 12.sp, color = Tokens.Muted)
-                    }
+                    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (showDate) Text(Format.shortDay(e.occurredOn, today), fontSize = 14.sp, color = Tokens.Muted)
+                    Format.dayAndTime(e.occurredOn, today, e.time, showDate).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
                     e.category?.let {
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             ColorDot(e.categoryColor, 10.dp)
@@ -336,7 +333,9 @@ fun EntryRow(
                     // Waiting for the bank's mail: until then the app cannot tell a transfer from a card payment.
                     e.cardWaitUntil?.let { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) }
                 }
-                Format.noteWithoutCardLabel(e.note)?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
+                // The name already says "Card payment" when there is no payee, so the label is not repeated in the note.
+                (if (e.counterparty == null && e.cardCheck == "card") Format.noteWithoutCardLabel(e.note) else e.note?.takeIf { it.isNotBlank() })
+                    ?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
             }
         }
         if (e.pending) {

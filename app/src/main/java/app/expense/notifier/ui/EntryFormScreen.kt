@@ -134,7 +134,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this entry?") },
-            text = { draft?.let { Text((it.counterparty.ifBlank { "(no payee)" }) + " · " + it.amount + " THB") } },
+            text = { draft?.let { Text((it.counterparty.ifBlank { "Unknown payee" }) + " · " + it.amount + " THB") } },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

@@ -56,6 +56,14 @@ object Format {
         }.getOrDefault(it.take(16).replace('T', ' '))
     }
 
+    /** What to call an entry with no payee: a card payment is named for what it is, anything else is unknown. */
+    fun payeeName(counterparty: String?, cardCheck: String?): String =
+        counterparty ?: if (cardCheck == "card") "Card payment" else "Unknown payee"
+
+    /** "Nov 5 12:20": the day and, when the source printed one, the exact time. [day] false leaves just the time. */
+    fun dayAndTime(iso: String, today: String, time: String?, day: Boolean = true): String =
+        listOfNotNull(if (day) shortDay(iso, today) else null, time).joinToString(" ")
+
     /** True when the note starts with the system's "Card payment" label (the server adds it after the bank mail did not come). */
     fun isCardPayment(note: String?): Boolean = note != null && note.startsWith("Card payment")
 

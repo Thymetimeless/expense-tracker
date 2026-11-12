@@ -88,20 +88,18 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 // The amount sits beside the name so the lines below get the full width (a 28-character reference fits).
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(e.counterparty ?: "(no payee)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
-                                        if (Format.isCardPayment(e.note)) Text("Card payment", fontSize = 12.sp, color = Tokens.Muted)
-                                    }
+                                    Text(Format.payeeName(e.counterparty, e.cardCheck), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                                    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(Format.shortDay(e.occurredOn, today), fontSize = 14.sp, color = Tokens.Muted)
+                                    Text(Format.dayAndTime(e.occurredOn, today, e.time), fontSize = 14.sp, color = Tokens.Muted)
                                     e.category?.let {
                                         ColorDot(e.categoryColor, 10.dp)
                                         Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
                                     }
                                 }
-                                Format.noteWithoutCardLabel(e.note)?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
+                                (if (e.counterparty == null && e.cardCheck == "card") Format.noteWithoutCardLabel(e.note) else e.note?.takeIf { it.isNotBlank() })
+                                    ?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
                                 e.cardWaitUntil?.let { Row { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) } }
                             }
                         }
@@ -111,7 +109,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                     Text("Might be the same payment as:", color = Tokens.Warn, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                                     // This entry's own time and sources, so the candidates below can be compared with it.
                                     Text(
-                                        "This one: " + listOfNotNull(Format.shortDay(e.occurredOn, today), item.time).joinToString(" ") +
+                                        "This one: " + Format.dayAndTime(e.occurredOn, today, item.time) +
                                             (if (item.sources.isNotEmpty()) " · From: " + item.sources.joinToString(", ") else ""),
                                         fontSize = 14.sp, color = Tokens.Warn,
                                     )
@@ -119,11 +117,11 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                         Surface(shape = RoundedCornerShape(10.dp), color = Tokens.Card) {
                                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Text(s.counterparty ?: "(no payee)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                                                    Text(Format.payeeName(s.counterparty, s.cardCheck), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
                                                     Text(Format.signed(s.direction, s.amountMinor), fontWeight = FontWeight.SemiBold, color = if (s.direction == "income") Tokens.In else Tokens.Out)
                                                 }
                                                 Text(
-                                                    listOfNotNull(Format.shortDay(s.occurredOn, today), s.time).joinToString(" ") + " · " + if (s.confirmed) "confirmed" else "waiting for review",
+                                                    Format.dayAndTime(s.occurredOn, today, s.time) + " · " + if (s.confirmed) "confirmed" else "waiting for review",
                                                     fontSize = 14.sp, color = Tokens.Muted,
                                                 )
                                                 if (s.sources.isNotEmpty()) Text("From: " + s.sources.joinToString(", "), fontSize = 14.sp, color = Tokens.Muted)
@@ -172,14 +170,14 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
     if (askAll > 0) ConfirmAllDialog(askAll, onYes = { askAll = 0; act { vm.call { confirmAll() } } }, onNo = { askAll = 0 }, skipped = askSkipped)
 
     merging?.let { (item, other) ->
-        val mine = item.entry.counterparty ?: "(no payee)"
+        val mine = Format.payeeName(item.entry.counterparty, item.entry.cardCheck)
         AlertDialog(
             onDismissRequest = { merging = null },
             title = { Text("Same payment?") },
             text = {
                 Text(
                     "\"$mine\" ${Format.signed(item.entry.direction, item.entry.amountMinor)} will be removed from Review. " +
-                        "The other entry, \"${other.counterparty ?: "(no payee)"}\" ${Format.signed(other.direction, other.amountMinor)}, " +
+                        "The other entry, \"${Format.payeeName(other.counterparty, other.cardCheck)}\" ${Format.signed(other.direction, other.amountMinor)}, " +
                         "keeps its details and also counts this source.",
                 )
             },
@@ -192,7 +190,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
         AlertDialog(
             onDismissRequest = { rejecting = null },
             title = { Text("Reject this entry?") },
-            text = { Text((item.entry.counterparty ?: "(no payee)") + " · " + Format.signed(item.entry.direction, item.entry.amountMinor)) },
+            text = { Text(Format.payeeName(item.entry.counterparty, item.entry.cardCheck) + " · " + Format.signed(item.entry.direction, item.entry.amountMinor)) },
             confirmButton = { TextButton(onClick = { rejecting = null; act { vm.call { reject(item.entry.id) } } }) { Text("Reject", color = Tokens.Out) } },
             dismissButton = { TextButton(onClick = { rejecting = null }) { Text("Cancel") } },
         )
