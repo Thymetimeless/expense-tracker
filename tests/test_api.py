@@ -332,6 +332,6 @@ def test_the_owner_can_set_how_an_entry_was_paid(client):
     row = client.get("/api/entries").json()["days"][0]["rows"][0]
     assert row["payment"] == "cash"
     changed = client.put(f"/api/entries/{row['id']}", json=entry(payment="qr"), headers=headers).json()
-    assert changed["payment"] == "qr"
+    assert changed["payment"] == "transfer"  # scan-to-pay and a bank transfer are one kind
     cleared = client.put(f"/api/entries/{row['id']}", json=entry(payment=""), headers=headers).json()
     assert cleared["payment"] is None

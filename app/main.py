@@ -125,9 +125,9 @@ def validate_entry_form(values: dict[str, str]) -> tuple[dict | None, str | None
         return None, f"Payee and category must be at most {MAX_TEXT} characters."
     if len(values["note"]) > MAX_NOTE:
         return None, f"Note must be at most {MAX_NOTE} characters."
-    payment = values.get("payment") or None
+    payment = {"qr": "transfer"}.get(values.get("payment") or "", values.get("payment") or None)  # scan-to-pay is a transfer
     if payment is not None and payment not in entries.PAYMENTS:
-        return None, "Choose card, cash, QR payment or transfer."
+        return None, "Choose card, cash or transfer."
     return {"direction": direction, "minor": minor, "when": when, "payment": payment}, None
 
 
