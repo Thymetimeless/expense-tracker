@@ -41,14 +41,15 @@ class CategoryBody(BaseModel):
     name: str = ""
     direction: str = "expense"
     parent_id: int | None = None
+    color: str = ""
 
 
 class HiddenBody(BaseModel):
     hidden: bool = True
 
 
-class MoveBody(BaseModel):
-    parent_id: int | None = None
+class ColorBody(BaseModel):
+    color: str = ""
 
 
 class RuleBody(BaseModel):
@@ -106,7 +107,7 @@ def warnings_of(extraction: dict) -> tuple[list[str], str]:
     return (parsed.warnings() if parsed else []), (parsed.reason if parsed else "")
 
 
-def entry_json(row: sqlite3.Row) -> dict:
+def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
     keys = row.keys()
     return {
         "id": row["id"],
@@ -122,7 +123,13 @@ def entry_json(row: sqlite3.Row) -> dict:
         "source": row["source"] if "source" in keys else None,
         "possible_duplicate": row["dedupe_flag"] == "possible_duplicate",
         "offset": bool(row["offset_with"]) if "offset_with" in keys else False,
+        "category_color": colors.get((row["category"] or "").lower()) if colors else None,
     }
+
+
+def category_colors(conn: sqlite3.Connection, user_id: int) -> dict:
+    """{lower-case category name: colour} for one user, so a list can draw each category's dot without more queries."""
+    return {r["name"].lower(): r["color"] for r in conn.execute("SELECT name, color FROM categories WHERE user_id = ?", (user_id,))}
 
 
 def make_router(get_db, ctx) -> APIRouter:
@@ -191,7 +198,8 @@ def make_router(get_db, ctx) -> APIRouter:
     @router.get("/home")
     def home(month: str | None = None, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
         data = m.home_data(conn, user["id"], month)
-        data["recent"] = [entry_json(r) for r in data["recent"]]
+        colors = category_colors(conn, user["id"])
+        data["recent"] = [entry_json(r, colors) for r in data["recent"]]
         data["pending_count"] = m.pending_count(conn, user["id"])
         data["mail_problems"] = m.mail_problems(conn, user["id"])
         return data
@@ -212,20 +220,28 @@ def make_router(get_db, ctx) -> APIRouter:
             conn, user["id"], month, q=q, category=category, direction=direction, status=status,
             min_amount=min_amount, max_amount=max_amount,
         )
-        data["days"] = [{**d, "rows": [entry_json(r) for r in d["rows"]]} for d in data["days"]]
+        colors = category_colors(conn, user["id"])
+        data["days"] = [{**d, "rows": [entry_json(r, colors) for r in d["rows"]]} for d in data["days"]]
         return data
 
     @router.get("/entries/{entry_id}")
     def get_entry(entry_id: str, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
-        return entry_json(m.editable_entry(conn, user["id"], entry_id))
+        row = m.editable_entry(conn, user["id"], entry_id)
+        return {
+            **entry_json(row, category_colors(conn, user["id"])),
+            "ref": row["txn_ref_raw"],
+            "time": row["occurred_time"],
+            "sources": m.entry_sources(conn, user["id"], entry_id),
+        }
 
     @router.get("/review")
     def review(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
         pending, details = m.review_items(conn, user["id"])
+        colors = category_colors(conn, user["id"])
         return {
             "pending": [
                 {
-                    "entry": {**entry_json(p["entry"]), "src_subject": p["entry"]["src_subject"], "src_domain": p["entry"]["src_domain"],
+                    "entry": {**entry_json(p["entry"], colors), "src_subject": p["entry"]["src_subject"], "src_domain": p["entry"]["src_domain"],
                               "txn_ref": p["entry"]["txn_ref_raw"]},
                     "similar": [dict(s) for s in p["similar"]],
                 }
@@ -247,12 +263,7 @@ def make_router(get_db, ctx) -> APIRouter:
         groups = categories.picker(conn, user["id"], current)
         return {
             "groups": [
-                {
-                    "id": g.get("id"),
-                    "name": g["name"],
-                    "direction": g["direction"],
-                    "children": [{"id": c.get("id"), "name": c["name"]} for c in g["children"]],
-                }
+                {"id": g.get("id"), "name": g["name"], "direction": g["direction"], "color": g.get("color"), "children": []}
                 for g in groups
             ]
         }
@@ -320,18 +331,22 @@ def make_router(get_db, ctx) -> APIRouter:
             ).fetchall()
         }
 
-        def node(c: dict) -> dict:
-            return {"id": c["id"], "name": c["name"], "hidden": bool(c["hidden"]), "count": counts.get(c["id"], 0)}
-
         return {
+            "palette": categories.PALETTE,
             "groups": [
-                {**node(g), "direction": g["direction"], "children": [node(c) for c in g["children"]]} for g in groups
-            ]
+                {
+                    "id": g["id"], "name": g["name"], "hidden": bool(g["hidden"]), "count": counts.get(g["id"], 0),
+                    "direction": g["direction"], "color": g["color"], "children": [],
+                }
+                for g in groups
+            ],
         }
 
     @router.post("/categories")
     def category_add(body: CategoryBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)):
         new_id = checked(lambda: categories.create(conn, user["id"], body.name, body.direction, body.parent_id))
+        if body.color:
+            checked(lambda: categories.set_color(conn, user["id"], new_id, body.color))
         return {"id": new_id}
 
     @router.put("/categories/{category_id}")
@@ -348,11 +363,11 @@ def make_router(get_db, ctx) -> APIRouter:
         checked(lambda: categories.set_hidden(conn, user["id"], category_id, body.hidden))
         return {"ok": True}
 
-    @router.post("/categories/{category_id}/move")
-    def category_move(
-        category_id: int, body: MoveBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)
+    @router.post("/categories/{category_id}/color")
+    def category_color(
+        category_id: int, body: ColorBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)
     ):
-        checked(lambda: categories.move(conn, user["id"], category_id, body.parent_id))
+        checked(lambda: categories.set_color(conn, user["id"], category_id, body.color))
         return {"ok": True}
 
     @router.delete("/categories/{category_id}")

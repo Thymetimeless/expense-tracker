@@ -84,6 +84,41 @@ def _migration_categories(conn: sqlite3.Connection) -> None:
 
 
 # Append new migrations to the end. Never edit or reorder existing ones.
+KEEP_AS_MAIN = ("rent", "subscriptions", "phone & internet")  # sub-categories the owner kept as categories of their own
+
+
+def _migration_flat_colours(conn: sqlite3.Connection) -> None:
+    """Flatten the category tree and give every category a colour.
+
+    A sub-category named in KEEP_AS_MAIN becomes a top-level category; every other one is merged into its parent:
+    its entries, recurring rules and remembered payee rules move to the parent and the row is deleted.
+    Not reversible: take a backup first."""
+    conn.execute("ALTER TABLE categories ADD COLUMN color TEXT")
+    # Keep the display order: a kept sub-category lands right after its old parent.
+    conn.execute("UPDATE categories SET sort = (SELECT p.sort FROM categories p WHERE p.id = categories.parent_id) * 100 + sort + 1 WHERE parent_id IS NOT NULL")
+    conn.execute("UPDATE categories SET sort = sort * 100 WHERE parent_id IS NULL")
+    for sub in conn.execute("SELECT id, parent_id, name FROM categories WHERE parent_id IS NOT NULL").fetchall():
+        if sub["name"].lower() in KEEP_AS_MAIN:
+            conn.execute("UPDATE categories SET parent_id = NULL WHERE id = ?", (sub["id"],))
+            continue
+        parent = conn.execute("SELECT id, name FROM categories WHERE id = ?", (sub["parent_id"],)).fetchone()
+        conn.execute("UPDATE entries SET category_id = ?, category = ? WHERE category_id = ?", (parent["id"], parent["name"], sub["id"]))
+        conn.execute("UPDATE recurring_rules SET category_id = ?, category = ? WHERE category_id = ?", (parent["id"], parent["name"], sub["id"]))
+        conn.execute("UPDATE category_rules SET category_id = ? WHERE category_id = ?", (parent["id"], sub["id"]))
+        conn.execute("DELETE FROM categories WHERE id = ?", (sub["id"],))
+    # Colours, in display order per user: expense from the first palette colour, income from green.
+    for user in conn.execute("SELECT DISTINCT user_id FROM categories").fetchall():
+        for direction in ("expense", "income"):
+            order = categories.PALETTE[categories.INCOME_START :] + categories.PALETTE[: categories.INCOME_START] if direction == "income" else categories.PALETTE
+            rows = conn.execute(
+                "SELECT id FROM categories WHERE user_id = ? AND direction = ? ORDER BY sort, name", (user["user_id"], direction)
+            ).fetchall()
+            for index, row in enumerate(rows):
+                conn.execute(
+                    "UPDATE categories SET color = ?, sort = ? WHERE id = ?", (order[index % len(order)], index, row["id"])
+                )
+
+
 def _migration_photos(conn: sqlite3.Connection) -> None:
     """Slip photos from the phone: an allow-list of albums, and 'photo' as a third kind of source item.
 
@@ -333,6 +368,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     ALTER TABLE entries ADD COLUMN card_check TEXT CHECK (card_check IN ('waiting', 'card', 'transfer'));
     CREATE INDEX idx_entries_card ON entries (card_check) WHERE card_check = 'waiting';
     """,
+    # Flat categories with a colour each (the sub-category level is gone).
+    _migration_flat_colours,
 ]
 
 

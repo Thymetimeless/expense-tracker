@@ -166,7 +166,57 @@ def test_categories_tree_and_logout(client):
     names = [g["name"] for g in groups]
     assert "food" in names and "salary" in names
     food = next(g for g in groups if g["name"] == "food")
-    assert food["direction"] == "expense" and any(c["name"] == "groceries" for c in food["children"])
-    assert set(food) == {"id", "name", "direction", "children"}  # no internal columns leak out
+    assert food["direction"] == "expense" and food["children"] == []  # flat: no sub categories
+    assert food["color"].startswith("#") and "rent" in names and "groceries" not in names
+    assert set(food) == {"id", "name", "direction", "color", "children"}  # no internal columns leak out
     assert client.post("/api/logout", headers=headers).status_code == 200
     assert client.get("/api/me").status_code == 401
+
+
+def test_an_entry_lists_every_source_it_was_built_from(client, db_file):
+    import json
+    import uuid
+
+    from app import entries, kbank
+
+    headers = sign_in(client)
+    conn = db.connect(db_file)
+    conn.execute("INSERT INTO mail_accounts (id, user_id, address, created_at) VALUES (1, 1, 'a@example.com', 'x')")
+    items = {}
+    for kind, domain, at, link in (
+        ("notification", kbank.LINE_PACKAGE, "2026-11-05T09:20:00+00:00", "created"),
+        ("email", "kasikornbank.com", "2026-11-05T09:30:00+00:00", "matched"),
+        ("photo", None, "2026-11-05T10:00:00+00:00", "manual_matched"),
+    ):
+        sid = uuid.uuid4().hex
+        conn.execute(
+            "INSERT INTO source_items (id, user_id, account_id, source_type, external_id, sender_domain, received_at, "
+            "prefilter_result, decision, extraction_json, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'passed', 'created', ?, 'x')",
+            (sid, 1 if kind == "email" else None, kind, sid[:8], domain, at, json.dumps({})),
+        )
+        items[kind] = (sid, link)
+    entry_id = entries.add_entry(conn, 1, direction="expense", amount_minor=24931, occurred_on=config.today(), counterparty="Shop",
+                                 status="pending_review", txn_ref_raw="016313162849APM04134")  # fmt: skip
+    for sid, link in items.values():
+        entries.link_source(conn, entry_id, sid, link)
+    plain = entries.add_entry(conn, 1, direction="expense", amount_minor=100, occurred_on=config.today())
+    conn.commit()
+    conn.close()
+
+    got = client.get(f"/api/entries/{entry_id}").json()
+    assert [s["label"] for s in got["sources"]] == ["KBank Live (LINE)", "K PLUS email", "Slip photo"]
+    assert got["ref"] == "016313162849APM04134"
+    assert [s["label"] for s in client.get(f"/api/entries/{plain}").json()["sources"]] == ["Entered by hand"]
+    assert client.get("/api/entries/nope").status_code == 404
+
+    # a similar candidate in the review queue says what it is and where it came from, not just a reference
+    other = entries.add_entry(conn := db.connect(db_file), 1, direction="expense", amount_minor=24931, occurred_on=config.today(),
+                              counterparty="Shop", status="pending_review", dedupe_flag="possible_duplicate")  # fmt: skip
+    conn.commit()
+    conn.close()
+    queue = client.get("/api/review").json()["pending"]
+    card = next(p for p in queue if p["entry"]["id"] == other)
+    candidate = next(s for s in card["similar"] if s["id"] == entry_id)
+    assert candidate["amount_minor"] == 24931 and candidate["counterparty"] == "Shop" and candidate["direction"] == "expense"
+    assert candidate["sources"] == ["KBank Live (LINE)", "K PLUS email", "Slip photo"]
+    assert headers  # signed in with a writer token

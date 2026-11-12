@@ -30,20 +30,19 @@ def breakdown(db_file, user, direction="expense", start="2026-11-01", end="2026-
         conn.close()
 
 
-def test_children_roll_up_into_parent(db_file):
+def test_groups_are_flat_and_use_the_category_colour(db_file):
     alice = uid(db_file)
     add(db_file, alice, 10000, "food")
-    add(db_file, alice, 5000, "dining")
-    add(db_file, alice, 3000, "groceries")
+    add(db_file, alice, 8000, "food")
     add(db_file, alice, 2000, "fuel")
     data = breakdown(db_file, alice)
     assert data["total"] == 20000
-    food = data["groups"][0]
-    assert food["name"] == "food" and food["total"] == 18000 and food["pct"] == 90.0
-    assert {c["name"]: c["total"] for c in food["children"]} == {
-        "dining": 5000, "groceries": 3000, "(no sub-category)": 10000,
-    }
-    assert data["groups"][1]["name"] == "transport"
+    food, fuel = data["groups"]
+    assert food["name"] == "food" and food["total"] == 18000 and food["pct"] == 90.0 and food["children"] == []
+    conn = db.connect(db_file)
+    expected = {r["name"]: r["color"] for r in conn.execute("SELECT name, color FROM categories WHERE user_id = ?", (alice,))}
+    conn.close()
+    assert food["color"] == expected["food"] and fuel["color"] == expected["fuel"]
 
 
 def test_only_confirmed_own_entries_in_range_count(db_file):
@@ -71,7 +70,6 @@ def test_many_groups_merge_into_everything_else(db_file):
     groups = breakdown(db_file, alice)["groups"]
     assert len(groups) == stats.MAX_SLICES + 1
     assert groups[-1]["name"] == "Everything else" and groups[-1]["color"] == stats.OTHER_COLOR
-    assert len(groups[-1]["children"]) == 3
     assert round(sum(g["pct"] for g in groups)) == 100
 
 
@@ -145,10 +143,10 @@ def test_stats_requires_login(client):
 
 def test_list_filters(authed, db_file):
     alice, bob = uid(db_file), uid(db_file, "bob")
-    add(db_file, alice, 5000, "dining", payee="Noodle Bar", note="lunch")
-    add(db_file, alice, 12000, "fuel", payee="Shell")
+    add(db_file, alice, 5000, "food", payee="Noodle Bar", note="lunch")
+    add(db_file, alice, 12000, "transport", payee="Shell")
     add(db_file, alice, 30000, "salary", payee="Employer", direction="income")
-    add(db_file, bob, 5000, "dining", payee="Bob Only Cafe")
+    add(db_file, bob, 5000, "food", payee="Bob Only Cafe")
 
     def page(**params):
         query = "&".join(f"{k}={v}" for k, v in params.items())
@@ -156,7 +154,7 @@ def test_list_filters(authed, db_file):
 
     assert "Noodle Bar" in page(q="NOODLE") and "Shell" not in page(q="noodle")
     assert "Noodle Bar" in page(q="lunch")
-    both = page(category="food")  # parent includes its sub-categories
+    both = page(category="food")
     assert "Noodle Bar" in both and "Shell" not in both
     assert "Shell" in page(category="transport") and "Noodle Bar" not in page(category="transport")
     assert "Noodle Bar" not in page(category="no-such-category")
@@ -168,7 +166,7 @@ def test_list_filters(authed, db_file):
 
 
 def test_bad_amount_filter_shows_message_not_error(authed, db_file):
-    add(db_file, uid(db_file), 5000, "dining", payee="Noodle Bar")
+    add(db_file, uid(db_file), 5000, "food", payee="Noodle Bar")
     response = authed.get("/entries?month=2026-11&min_amount=abc")
     assert response.status_code == 200
     assert "Amount filters must be numbers" in response.text and "Noodle Bar" in response.text

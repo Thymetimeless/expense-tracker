@@ -19,11 +19,6 @@
             <span class="legend-pct">{{ g.pct }}%</span>
             <span class="num">{{ g.total|money }}</span>
           </summary>
-          {% if g.children %}
-          <ul class="legend-children">
-            {% for c in g.children %}<li><span>{{ c.name|cap }}</span><span class="num">{{ c.total|money }}</span></li>{% endfor %}
-          </ul>
-          {% endif %}
         </details>
       </li>
       {% endfor %}

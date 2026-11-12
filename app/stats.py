@@ -7,10 +7,10 @@ from datetime import date
 
 from .entries import NOT_OFFSET
 
-# Colour-blind-safe categorical colours (Okabe-Ito). Every colour is also labelled with text.
-PALETTE = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#7A5195"]
-OTHER_COLOR = "#6B7280"
-MAX_SLICES = len(PALETTE)
+from .categories import PALETTE
+
+OTHER_COLOR = "#6B7280"  # "No category" and "Everything else"
+MAX_SLICES = 7  # more slices than this are unreadable in the donut, so the smallest are merged
 
 
 def month_bounds(month: str) -> tuple[str, str]:
@@ -33,66 +33,45 @@ def range_bounds(month: str, span: int) -> tuple[str, str]:
 
 
 def category_breakdown(conn: sqlite3.Connection, user_id: int, start: str, end: str, direction: str) -> dict:
-    """Totals per top-level category with their sub-categories, biggest first.
+    """Totals per category, biggest first, each in the colour of its category.
 
-    Returns {"total": int, "groups": [{"name", "total", "pct", "color", "children": [...]}]}.
-    Entries without a category are grouped as "No category". Beyond MAX_SLICES groups the smallest
-    are merged into one grey "Everything else" group so the donut stays readable.
+    Returns {"total": int, "groups": [{"name", "total", "pct", "color", "children": []}]} (children are always
+    empty: categories are flat). Entries without a category are grouped as "No category" in grey. Beyond
+    MAX_SLICES groups the smallest are merged into one grey "Everything else" group so the donut stays readable.
     """
     rows = conn.execute(
-        "SELECT p.id AS top_id, p.name AS top_name, c.id AS cid, c.name AS cname, "
-        "       c.parent_id AS parent_id, SUM(e.amount_minor) AS total "
+        "SELECT c.id AS cid, c.name AS cname, c.color AS color, SUM(e.amount_minor) AS total "
         "FROM entries e "
         "LEFT JOIN categories c ON c.id = e.category_id "
-        "LEFT JOIN categories p ON p.id = c.parent_id "
         "WHERE e.user_id = ? AND e.status = 'confirmed' AND e.direction = ? AND (e.offset_with IS NULL OR e.offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected')) "
         "AND e.occurred_on >= ? AND e.occurred_on < ? "
         "GROUP BY e.category_id",
         (user_id, direction, start, end),
     ).fetchall()
 
-    groups: dict[object, dict] = {}
-    for row in rows:
-        if row["cid"] is None:
-            key, name, child = None, "No category", None
-        elif row["parent_id"] is None:
-            key, name, child = row["cid"], row["cname"], None
-        else:
-            key, name, child = row["top_id"], row["top_name"], row["cname"]
-        group = groups.setdefault(key, {"name": name, "total": 0, "own": 0, "children": []})
-        group["total"] += row["total"]
-        if child is None:
-            group["own"] += row["total"]
-        else:
-            group["children"].append({"name": child, "total": row["total"]})
-
-    ordered = sorted(groups.values(), key=lambda g: g["total"], reverse=True)
+    groups = [
+        {
+            "name": row["cname"] if row["cid"] is not None else "No category",
+            "total": row["total"],
+            "color": (row["color"] or OTHER_COLOR) if row["cid"] is not None else OTHER_COLOR,
+            "children": [],
+        }
+        for row in rows
+    ]
+    ordered = sorted(groups, key=lambda g: g["total"], reverse=True)
     if len(ordered) > MAX_SLICES + 1:
         rest = ordered[MAX_SLICES:]
         ordered = ordered[:MAX_SLICES] + [
-            {
-                "name": "Everything else",
-                "total": sum(g["total"] for g in rest),
-                "own": 0,
-                "children": [{"name": g["name"], "total": g["total"]} for g in rest],
-                "merged": True,
-            }
+            {"name": "Everything else", "total": sum(g["total"] for g in rest), "color": OTHER_COLOR, "children": [], "merged": True}
         ]
 
     grand = sum(g["total"] for g in ordered)
     cursor = 0.0
-    # Income starts on green, so the same blue does not mean Housing in one chart and Salary in the next.
-    offset = 2 if direction == "income" else 0
-    for index, group in enumerate(ordered):
-        merged = group.get("merged")
-        group["color"] = OTHER_COLOR if merged or index >= MAX_SLICES else PALETTE[(index + offset) % MAX_SLICES]
+    for group in ordered:
         group["pct"] = round(group["total"] * 100 / grand, 1) if grand else 0.0
         group["from_pct"] = round(cursor, 3)
         cursor += group["total"] * 100 / grand if grand else 0
         group["to_pct"] = round(cursor, 3)
-        if group["own"] and group["children"]:
-            group["children"].append({"name": "(no sub-category)", "total": group["own"]})
-        group["children"].sort(key=lambda c: c["total"], reverse=True)
     return {"total": grand, "groups": ordered}
 
 

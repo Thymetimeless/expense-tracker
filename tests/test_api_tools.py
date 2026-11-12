@@ -25,12 +25,13 @@ def test_category_management(client):
     headers = sign_in(client)
     tree = client.get("/api/categories/tree").json()["groups"]
     food = next(g for g in tree if g["name"] == "food")
-    assert food["direction"] == "expense" and food["count"] == 0 and any(c["name"] == "groceries" for c in food["children"])
+    assert food["direction"] == "expense" and food["count"] == 0 and food["children"] == [] and food["color"]
 
     made = client.post("/api/categories", json={"name": "Pets", "direction": "expense"}, headers=headers)
     assert made.status_code == 200
     pets = made.json()["id"]
-    sub = client.post("/api/categories", json={"name": "Vet", "direction": "expense", "parent_id": pets}, headers=headers).json()["id"]
+    assert client.post("/api/categories", json={"name": "Vet", "direction": "expense", "parent_id": pets}, headers=headers).status_code == 400
+    sub = client.post("/api/categories", json={"name": "Vet", "direction": "expense", "color": "#009E73"}, headers=headers).json()["id"]
     assert client.post("/api/categories", json={"name": "", "direction": "expense"}, headers=headers).status_code == 400
 
     assert client.put(f"/api/categories/{pets}", json={"name": "Animals"}, headers=headers).status_code == 200
@@ -38,10 +39,13 @@ def test_category_management(client):
     names = [g["name"] for g in client.get("/api/categories").json()["groups"]]
     assert "Animals" not in names  # hidden from the pickers
     hidden = next(g for g in client.get("/api/categories/tree").json()["groups"] if g["id"] == pets)
-    assert hidden["hidden"] is True and hidden["children"][0]["name"] == "Vet"
+    assert hidden["hidden"] is True
+    vet = next(g for g in client.get("/api/categories/tree").json()["groups"] if g["id"] == sub)
+    assert vet["color"] == "#009E73"  # the colour sent when adding is kept
 
-    assert client.post(f"/api/categories/{sub}/move", json={"parent_id": None}, headers=headers).status_code in (200, 400)
-    assert client.delete(f"/api/categories/{sub}", headers=headers).status_code in (200, 400)
+    assert client.post(f"/api/categories/{sub}/color", json={"color": "#D55E00"}, headers=headers).status_code == 200
+    assert client.post(f"/api/categories/{sub}/color", json={"color": "#123456"}, headers=headers).status_code == 400  # not in the palette
+    assert client.delete(f"/api/categories/{sub}", headers=headers).status_code == 200
     assert client.post(f"/api/categories/{pets}/hide", json={"hidden": True}).status_code == 403  # no token
 
 

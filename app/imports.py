@@ -15,7 +15,7 @@ import sqlite3
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from . import dedupe, entries, statement
+from . import categorize, dedupe, entries, statement
 
 STALE_AFTER = timedelta(days=1)
 MAX_PRESET_NAME = 60
@@ -162,6 +162,7 @@ def run_import(
             duplicates += 1
             continue
         flag = verdict.action == "review" or verdict.possible_duplicate
+        category, category_source = categorize.suggest(conn, user_id, row.description, row.direction)  # rule or history only
         entry_id = entries.add_entry(
             conn,
             user_id,
@@ -169,6 +170,8 @@ def run_import(
             amount_minor=row.amount_minor,
             occurred_on=row.occurred_on,
             counterparty=row.description,
+            category=category,
+            category_source=category_source,
             status="pending_review",
             txn_ref_raw=row.ref,
             dedupe_flag="possible_duplicate" if flag else "none",

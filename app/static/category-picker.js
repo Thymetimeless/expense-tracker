@@ -14,16 +14,15 @@
 
   function apply() {
     var direction = current();
-    var groups = select.querySelectorAll("optgroup");
-    for (var i = 0; i < groups.length; i++) {
-      var group = groups[i];
-      var want = group.getAttribute("data-direction");
+    var options = select.querySelectorAll("option[data-direction]");
+    for (var i = 0; i < options.length; i++) {
+      var want = options[i].getAttribute("data-direction");
       var show = !direction || !want || want === direction;
-      group.hidden = !show;
-      group.disabled = !show;
+      options[i].hidden = !show;
+      options[i].disabled = !show;
     }
     var selected = select.options[select.selectedIndex];
-    if (selected && selected.parentNode.disabled) select.value = "";
+    if (selected && selected.disabled) select.value = "";
   }
 
   for (var i = 0; i < radios.length; i++) radios[i].addEventListener("change", apply);

@@ -153,11 +153,8 @@ def search_entries(conn: sqlite3.Connection, user_id: int, start: str, end: str,
         if found is None:
             where.append("0")
         else:
-            ids = [found["id"]] + [
-                r["id"] for r in conn.execute("SELECT id FROM categories WHERE parent_id = ?", (found["id"],))
-            ]
-            where.append(f"category_id IN ({','.join('?' * len(ids))})")
-            args += ids
+            where.append("category_id = ?")
+            args.append(found["id"])
     if filters["direction"]:
         where.append("direction = ?")
         args.append(filters["direction"])
@@ -381,6 +378,59 @@ def pending_entry(conn: sqlite3.Connection, user_id: int, entry_id: str) -> sqli
     return row
 
 
+_EMAIL_SUFFIXES = ("co.th", "com", "net", "org", "eu", "io", "th")
+
+
+def source_label(source_type: str | None, domain: str | None) -> str:
+    """A person-readable name for one source of an entry ("KBank Live (LINE)", "K PLUS app notification", "Grab email")."""
+    if source_type == "notification":
+        known = {
+            kbank.LINE_PACKAGE: "KBank Live (LINE)",
+            kbank.KPLUS_PACKAGE: "K PLUS app notification",
+            "th.co.truemoney.wallet": "TrueMoney notification",
+        }
+        return known.get(domain or "", f"{domain or 'Phone'} notification")
+    if source_type == "photo":
+        return "Slip photo"
+    if source_type == "email":
+        host = (domain or "").lower()
+        if host in config.kbank_mail_domains() or host.endswith(".kasikornbank.com"):
+            return "K PLUS email"
+        for suffix in _EMAIL_SUFFIXES:
+            if host.endswith("." + suffix):
+                host = host[: -len(suffix) - 1]
+                break
+        name = host.split(".")[-1] if host else ""
+        return f"{name.capitalize()} email" if name else "Email"
+    return "Other source"
+
+
+def entry_sources(conn: sqlite3.Connection, user_id: int, entry_id: str) -> list[dict]:
+    """Every source an entry was built from, oldest first: [{label, kind, at}]. `kind` is created, matched or
+    manual_matched. An entry with no linked source says how it was made (statement, receipt photo, rule, by hand)."""
+    rows = conn.execute(
+        "SELECT s.source_type, s.sender_domain, s.received_at, l.link_kind FROM entry_sources l "
+        "JOIN source_items s ON s.id = l.source_item_id JOIN entries e ON e.id = l.entry_id "
+        "WHERE l.entry_id = ? AND e.user_id = ? ORDER BY s.received_at, l.linked_at",
+        (entry_id, user_id),
+    ).fetchall()
+    found = [
+        {"label": source_label(r["source_type"], r["sender_domain"]), "kind": r["link_kind"], "at": r["received_at"]}
+        for r in rows
+    ]
+    entry = conn.execute("SELECT * FROM entries WHERE id = ? AND user_id = ?", (entry_id, user_id)).fetchone()
+    if entry is None:
+        return found
+    if entry["import_batch_id"]:
+        found.append({"label": "Statement import", "kind": "created", "at": entry["created_at"]})
+    if entry["receipt_upload_id"]:
+        found.append({"label": "Receipt photo", "kind": "created", "at": entry["created_at"]})
+    if not found:
+        ran = conn.execute("SELECT 1 FROM recurring_runs WHERE entry_id = ?", (entry_id,)).fetchone()
+        found.append({"label": "Recurring rule" if ran else "Entered by hand", "kind": "created", "at": entry["created_at"]})
+    return found
+
+
 def review_items(conn: sqlite3.Connection, user_id: int):
     """The review queue: pending entries (each with possible duplicates) and mails that still need details."""
     pending = []
@@ -395,8 +445,9 @@ def review_items(conn: sqlite3.Connection, user_id: int):
         similar = []
         if row["dedupe_flag"] == "possible_duplicate":
             when = date.fromisoformat(row["occurred_on"])
-            similar = conn.execute(
-                "SELECT id, occurred_on, counterparty, status, txn_ref_raw FROM entries "
+            similar_rows = conn.execute(
+                "SELECT id, occurred_on, occurred_time, counterparty, amount_minor, direction, status, txn_ref_raw "
+                "FROM entries "
                 "WHERE user_id = ? AND id != ? AND direction = ? AND amount_minor = ? "
                 "AND status != 'rejected' AND occurred_on BETWEEN ? AND ?",
                 (
@@ -408,6 +459,9 @@ def review_items(conn: sqlite3.Connection, user_id: int):
                     (when + timedelta(days=1)).isoformat(),
                 ),
             ).fetchall()
+            similar = [
+                {**dict(s), "sources": [x["label"] for x in entry_sources(conn, user_id, s["id"])]} for s in similar_rows
+            ]
         pending.append({"entry": row, "similar": similar})
     details = conn.execute(
         "SELECT id, subject, sender_domain, received_at FROM source_items "
@@ -929,14 +983,6 @@ def create_app(
             request.session["flash"] = str(exc)
         return RedirectResponse("/categories", status_code=303)
 
-    def parse_parent(raw: str) -> int | None:
-        raw = raw.strip()
-        if not raw:
-            return None
-        if not raw.isdigit():
-            raise ValueError("No such category.")
-        return int(raw)
-
     @app.get("/categories", response_class=HTMLResponse)
     def categories_page(
         request: Request,
@@ -958,7 +1004,7 @@ def create_app(
             {
                 "groups": groups,
                 "counts": counts,
-                "parents": [g for g in groups if not g["hidden"]],
+                "palette": categories.PALETTE,
             },
         )
 
@@ -967,16 +1013,12 @@ def create_app(
         request: Request,
         name: str = Form(""),
         direction: str = Form(""),
-        parent_id: str = Form(""),
         csrf: str = Form(""),
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
         return category_action(
-            request,
-            csrf,
-            lambda: categories.create(conn, user["id"], name, direction, parse_parent(parent_id)),
-            "Category added.",
+            request, csrf, lambda: categories.create(conn, user["id"], name, direction), "Category added."
         )
 
     @app.post("/categories/{category_id}/rename")
@@ -1021,20 +1063,17 @@ def create_app(
             request, csrf, lambda: categories.delete(conn, user["id"], category_id), "Category deleted."
         )
 
-    @app.post("/categories/{category_id}/move")
-    def categories_move(
+    @app.post("/categories/{category_id}/color")
+    def categories_color(
         request: Request,
         category_id: int,
-        parent_id: str = Form(""),
+        color: str = Form(""),
         csrf: str = Form(""),
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
         return category_action(
-            request,
-            csrf,
-            lambda: categories.move(conn, user["id"], category_id, parse_parent(parent_id)),
-            "Category moved.",
+            request, csrf, lambda: categories.set_color(conn, user["id"], category_id, color), "Colour changed."
         )
 
     # ---- phone notifications -------------------------------------------------------------

@@ -90,7 +90,9 @@ def test_similar_entries_are_offered_and_merging_links_the_evidence(authed, db_f
     source = seed_source(db_file)
     pending = seed_entry(db_file, flag="possible_duplicate", source_id=source)
     page = authed.get("/review").text
-    assert "Looks similar" in page and f'name="target" value="{existing}"' in page
+    assert "Might be the same payment" in page and f'name="target" value="{existing}"' in page
+    assert "Manual entry" in page and "245.00" in page and "waiting for review" not in page  # readable, not just a ref
+    assert "return confirm(" in page  # merging asks first
 
     assert post(authed, f"/entries/{pending}/merge", target=existing).status_code == 303
     assert status_of(db_file, pending) == "rejected" and status_of(db_file, existing) == "confirmed"

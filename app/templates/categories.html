@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Categories{% endblock %}
-{% macro row(c, indent) %}
-  <li class="cat-row {{ 'cat-sub' if indent else 'cat-top' }}{% if c.hidden %} cat-hidden{% endif %}">
+{% macro row(c) %}
+  <li class="cat-row cat-top{% if c.hidden %} cat-hidden{% endif %}">
     {% set n = counts.get(c.id, 0) %}
     <div class="cat-name">
+      <span class="swatch" style="background: {{ c.color }};"></span>
       {{ c.name|cap }}
       <span class="meta">{{ n }} {{ 'entry' if n == 1 else 'entries' }}{% if c.hidden %} &middot; hidden{% endif %}</span>
     </div>
@@ -14,17 +15,14 @@
         <label>Name <input type="text" name="name" maxlength="60" value="{{ c.name }}" required></label>
         <button type="submit" class="btn">Rename</button>
       </form>
-      <form method="post" action="/categories/{{ c.id }}/move" class="stack">
+      <form method="post" action="/categories/{{ c.id }}/color" class="stack">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label>Main category
-          <select name="parent_id">
-            <option value="">None (this is a main category)</option>
-            {% for p in parents if p.id != c.id and p.direction == c.direction %}
-            <option value="{{ p.id }}" {% if c.parent_id == p.id %}selected{% endif %}>{{ p.name }}</option>
-            {% endfor %}
+        <label>Colour
+          <select name="color">
+            {% for p in palette %}<option value="{{ p }}" style="background: {{ p }}; color: #fff;" {% if p == c.color %}selected{% endif %}>{{ p }}</option>{% endfor %}
           </select>
         </label>
-        <button type="submit" class="btn">Move</button>
+        <button type="submit" class="btn">Change colour</button>
       </form>
       <form method="post" action="/categories/{{ c.id }}/hide" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -41,16 +39,13 @@
 {% endmacro %}
 {% block content %}
 <h1>Categories</h1>
-<p class="hint">Two levels: a main category and its sub categories. Hiding a category keeps old entries as they are and only removes it from the pickers.</p>
+<p class="hint">Hiding a category keeps old entries as they are and only removes it from the pickers.</p>
 
 {% for direction in ['expense', 'income'] %}
 <section class="card">
   <h2>{{ direction|capitalize }}</h2>
   <ul class="cat-list">
-    {% for g in groups if g.direction == direction %}
-      {{ row(g, false) }}
-      {% for c in g.children %}{{ row(c, true) }}{% endfor %}
-    {% endfor %}
+    {% for g in groups if g.direction == direction %}{{ row(g) }}{% endfor %}
   </ul>
 </section>
 {% endfor %}
@@ -59,14 +54,8 @@
   <h2>Add a category</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>Name <input type="text" name="name" maxlength="60" required></label>
-  <label>Main category
-    <select name="parent_id">
-      <option value="">None (this is a main category)</option>
-      {% for p in parents %}<option value="{{ p.id }}">{{ p.name }} ({{ p.direction }})</option>{% endfor %}
-    </select>
-  </label>
   <fieldset class="choice">
-    <legend>Type (main categories only)</legend>
+    <legend>Type</legend>
     <label><input type="radio" name="direction" value="expense" checked> Expense</label>
     <label><input type="radio" name="direction" value="income"> Income</label>
   </fieldset>

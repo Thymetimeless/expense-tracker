@@ -3,12 +3,7 @@
   <select name="category" data-category-picker>
     <option value="">No category</option>
     {% for g in categories %}
-    <optgroup label="{{ g.name }}" data-direction="{{ g.direction }}">
-      {% if g.id %}<option value="{{ g.name }}" {% if chosen == g.name|lower %}selected{% endif %}>{{ g.name }}</option>{% endif %}
-      {% for c in g.children %}
-      <option value="{{ c.name }}" {% if chosen == c.name|lower %}selected{% endif %}>{{ g.name }} &rsaquo; {{ c.name }}</option>
-      {% endfor %}
-    </optgroup>
+    <option value="{{ g.name }}" data-direction="{{ g.direction }}" {% if chosen == g.name|lower %}selected{% endif %}>{{ g.name }}</option>
     {% endfor %}
   </select>
 </label>

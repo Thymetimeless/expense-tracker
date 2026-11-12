@@ -32,10 +32,7 @@
       <select name="category">
         <option value="">Any category</option>
         {% for g in categories %}
-        <optgroup label="{{ g.name }}">
-          {% if g.id %}<option value="{{ g.name }}" {% if filters.category|lower == g.name|lower %}selected{% endif %}>{{ g.name }} (all)</option>{% endif %}
-          {% for c in g.children %}<option value="{{ c.name }}" {% if filters.category|lower == c.name|lower %}selected{% endif %}>{{ g.name }} &rsaquo; {{ c.name }}</option>{% endfor %}
-        </optgroup>
+        <option value="{{ g.name }}" {% if filters.category|lower == g.name|lower %}selected{% endif %}>{{ g.name }}</option>
         {% endfor %}
       </select>
     </label>

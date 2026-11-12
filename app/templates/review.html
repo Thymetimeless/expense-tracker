@@ -28,13 +28,23 @@
 
   {% if item.similar %}
   <div class="flag">
-    <p>Looks similar to an existing entry. Is it the same payment?</p>
+    <p>Might be the same payment as:</p>
     {% for s in item.similar %}
-    <form method="post" action="/entries/{{ e.id }}/merge">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="target" value="{{ s.id }}">
-      <button type="submit" class="btn small">Same as {{ s.occurred_on }}{% if s.counterparty %} &middot; {{ s.counterparty }}{% endif %}{% if s.txn_ref_raw %} &middot; ref {{ s.txn_ref_raw }}{% endif %}</button>
-    </form>
+    <div style="margin: 8px 0;">
+      <strong>{{ s.counterparty or '(no payee)' }}</strong> &middot; {{ '-' if s.direction == 'expense' else '+' }}{{ s.amount_minor|money }}
+      &middot; {{ s.occurred_on }}{% if s.occurred_time %} {{ s.occurred_time }}{% endif %}
+      &middot; {{ 'confirmed' if s.status == 'confirmed' else 'waiting for review' }}
+      <br><span class="meta">From: {{ s.sources|join(', ') }}</span>
+      <div class="actions" style="margin-top: 6px;">
+        <a class="btn small" href="/entries/{{ s.id }}/edit">View</a>
+        <form method="post" action="/entries/{{ e.id }}/merge"
+              onsubmit="return confirm('Merge this entry into the one shown above? This entry is removed; the other one keeps its details.');">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="target" value="{{ s.id }}">
+          <button type="submit" class="btn small">Same payment</button>
+        </form>
+      </div>
+    </div>
     {% endfor %}
   </div>
   {% endif %}

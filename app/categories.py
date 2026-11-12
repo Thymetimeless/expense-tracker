@@ -1,7 +1,7 @@
-"""Two-level categories (a top-level category with optional sub-categories), one tree per user.
+"""Flat categories with a colour each, one list per user (the old two-level tree was flattened by migration 14).
 
-Names are unique per user across both levels and both directions, matched case-insensitively.
-That lets a form post just the category name and keeps lookups simple.
+Names are unique per user across both directions, matched case-insensitively. That lets a form post just the
+category name and keeps lookups simple. `parent_id` still exists in the table but is always NULL.
 """
 
 from __future__ import annotations
@@ -11,37 +11,56 @@ from datetime import datetime, timezone
 
 MAX_NAME = 60
 
-# direction -> [(top-level name, [sub-category names])]
-DEFAULTS: dict[str, list[tuple[str, list[str]]]] = {
+# Colour-blind-safe categorical colours (Okabe-Ito first). Every colour is also labelled with text.
+PALETTE = [
+    "#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9",
+    "#7A5195", "#8C564B", "#17BECF", "#BCBD22", "#AD1457", "#3F51B5",
+]  # fmt: skip
+INCOME_START = 2  # income starts on green, so a salary slice is not the red or blue of the first expense categories
+
+# direction -> [category names]. Rent, subscriptions and phone & internet used to sit under bills; the owner kept them.
+DEFAULTS: dict[str, list[str]] = {
     "expense": [
-        ("food", ["dining", "groceries", "snacks"]),
-        ("transport", ["ride hailing", "fuel", "public transit", "parking"]),
-        ("shopping", ["clothes", "electronics", "online orders"]),
-        ("bills", ["utilities", "phone & internet", "rent", "subscriptions"]),
-        ("health", []),
-        ("entertainment", []),
-        ("other", []),
+        "food", "transport", "shopping", "bills", "rent", "subscriptions", "phone & internet",
+        "health", "entertainment", "other",
     ],
-    "income": [
-        ("salary", []),
-        ("bonus", []),
-        ("interest", []),
-        ("refund", []),
-        ("other income", []),
-    ],
-}
+    "income": ["salary", "bonus", "interest", "refund", "other income"],
+}  # fmt: skip
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _has_color(conn: sqlite3.Connection) -> bool:
+    """Migration 14 adds the colour column; older migrations still create defaults before it exists."""
+    return any(r[1] == "color" for r in conn.execute("PRAGMA table_info(categories)"))
+
+
+def next_color(conn: sqlite3.Connection, user_id: int, direction: str) -> str:
+    """The first palette colour not yet used by this user's categories (income starts further in), else cycling."""
+    used = {r[0] for r in conn.execute("SELECT color FROM categories WHERE user_id = ? AND color IS NOT NULL", (user_id,))}
+    order = PALETTE[INCOME_START:] + PALETTE[:INCOME_START] if direction == "income" else PALETTE
+    for color in order:
+        if color not in used:
+            return color
+    count = conn.execute("SELECT COUNT(*) FROM categories WHERE user_id = ?", (user_id,)).fetchone()[0]
+    return order[count % len(order)]
+
+
 def _insert(conn: sqlite3.Connection, user_id: int, name: str, direction: str, parent_id: int | None, sort: int) -> int:
-    cursor = conn.execute(
-        "INSERT INTO categories (user_id, parent_id, name, direction, sort, hidden, created_at) "
-        "VALUES (?, ?, ?, ?, ?, 0, ?)",
-        (user_id, parent_id, name, direction, sort, _now_iso()),
-    )
+    if _has_color(conn):
+        cursor = conn.execute(
+            "INSERT INTO categories (user_id, parent_id, name, direction, sort, hidden, created_at, color) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+            (user_id, parent_id, name, direction, sort, _now_iso(), next_color(conn, user_id, direction)),
+        )
+    else:
+        cursor = conn.execute(
+            "INSERT INTO categories (user_id, parent_id, name, direction, sort, hidden, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (user_id, parent_id, name, direction, sort, _now_iso()),
+        )
     return int(cursor.lastrowid)
 
 
@@ -49,11 +68,9 @@ def ensure_defaults(conn: sqlite3.Connection, user_id: int) -> None:
     """Give a user the default tree the first time they have no categories at all."""
     if conn.execute("SELECT 1 FROM categories WHERE user_id = ? LIMIT 1", (user_id,)).fetchone():
         return
-    for direction, groups in DEFAULTS.items():
-        for top_sort, (name, children) in enumerate(groups):
-            parent_id = _insert(conn, user_id, name, direction, None, top_sort)
-            for child_sort, child in enumerate(children):
-                _insert(conn, user_id, child, direction, parent_id, child_sort)
+    for direction, names in DEFAULTS.items():
+        for sort, name in enumerate(names):
+            _insert(conn, user_id, name, direction, None, sort)
     conn.commit()
 
 
@@ -78,7 +95,7 @@ def resolve(conn: sqlite3.Connection, user_id: int, direction: str, name: str | 
     if row is not None:
         return int(row["id"]), row["name"]
     sort = conn.execute(
-        "SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM categories WHERE user_id = ? AND parent_id IS NULL",
+        "SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM categories WHERE user_id = ?",
         (user_id,),
     ).fetchone()["n"]
     direction = direction if direction in ("income", "expense") else "expense"
@@ -86,47 +103,26 @@ def resolve(conn: sqlite3.Connection, user_id: int, direction: str, name: str | 
 
 
 def tree(conn: sqlite3.Connection, user_id: int, *, include_hidden: bool = False) -> list[dict]:
-    """Top-level categories, each with a `children` list, ordered for display."""
+    """The categories, expense first, each with an empty `children` list (kept so older callers still work)."""
     ensure_defaults(conn, user_id)
-    rows = conn.execute(
-        "SELECT * FROM categories WHERE user_id = ? ORDER BY sort, name", (user_id,)
-    ).fetchall()
-    groups: dict[int, dict] = {}
-    for row in rows:
-        if row["parent_id"] is None:
-            groups[row["id"]] = {**dict(row), "children": []}
-    for row in rows:
-        if row["parent_id"] is not None and row["parent_id"] in groups:
-            groups[row["parent_id"]]["children"].append(dict(row))
-    result = []
-    for group in groups.values():
-        if not include_hidden:
-            group["children"] = [c for c in group["children"] if not c["hidden"]]
-            if group["hidden"]:
-                continue
-        result.append(group)
+    rows = conn.execute("SELECT * FROM categories WHERE user_id = ? ORDER BY sort, name", (user_id,)).fetchall()
+    result = [{**dict(row), "children": []} for row in rows if include_hidden or not row["hidden"]]
     result.sort(key=lambda g: (g["direction"] != "expense", g["sort"], g["name"]))
     return result
 
 
 def picker(conn: sqlite3.Connection, user_id: int, current: str | None = None) -> list[dict]:
-    """The tree for a form's drop-down. A category that is hidden, or not in the tree yet, still shows
+    """The list for a form's drop-down. A category that is hidden, or not there yet, still shows
     when it is the one already chosen, so editing an old entry never loses its value."""
     groups = tree(conn, user_id)
     current = (current or "").strip()
-    if not current:
+    if not current or any(g["name"].lower() == current.lower() for g in groups):
         return groups
-    lowered = current.lower()
-    for group in groups:
-        if group["name"].lower() == lowered or any(c["name"].lower() == lowered for c in group["children"]):
-            return groups
     row = find(conn, user_id, current)
-    if row is not None and row["parent_id"] is not None:
-        parent = conn.execute("SELECT * FROM categories WHERE id = ?", (row["parent_id"],)).fetchone()
-        groups.append({**dict(parent), "children": [dict(row)]})
+    if row is not None:
+        groups.append({**dict(row), "children": []})
     else:
-        direction = row["direction"] if row is not None else ""
-        groups.append({"id": 0, "name": current, "direction": direction, "children": [], "hidden": 0})
+        groups.append({"id": 0, "name": current, "direction": "", "hidden": 0, "color": None, "children": []})
     return groups
 
 
@@ -146,17 +142,11 @@ def create(conn: sqlite3.Connection, user_id: int, name: str, direction: str, pa
     ensure_defaults(conn, user_id)
     name = _check_name(conn, user_id, name)
     if parent_id is not None:
-        parent = get(conn, user_id, parent_id)
-        if parent["parent_id"] is not None:
-            raise ValueError("Categories have two levels only: pick a top-level parent.")
-        direction = parent["direction"]
-    elif direction not in ("income", "expense"):
+        raise ValueError("Categories have no sub categories any more.")
+    if direction not in ("income", "expense"):
         raise ValueError("Choose income or expense.")
-    sort = conn.execute(
-        "SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM categories WHERE user_id = ? AND parent_id IS ?",
-        (user_id, parent_id),
-    ).fetchone()["n"]
-    new_id = _insert(conn, user_id, name, direction, parent_id, sort)
+    sort = conn.execute("SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM categories WHERE user_id = ?", (user_id,)).fetchone()["n"]
+    new_id = _insert(conn, user_id, name, direction, None, sort)
     conn.commit()
     return new_id
 
@@ -187,32 +177,18 @@ def set_hidden(conn: sqlite3.Connection, user_id: int, category_id: int, hidden:
     conn.commit()
 
 
-def move(conn: sqlite3.Connection, user_id: int, category_id: int, parent_id: int | None) -> None:
-    """Make a category a sub-category of `parent_id`, or a top-level category when it is None."""
-    row = get(conn, user_id, category_id)
-    if parent_id is None:
-        conn.execute("UPDATE categories SET parent_id = NULL WHERE id = ?", (category_id,))
-        conn.commit()
-        return
-    if parent_id == category_id:
-        raise ValueError("A category cannot be its own parent.")
-    parent = get(conn, user_id, parent_id)
-    if parent["parent_id"] is not None:
-        raise ValueError("Categories have two levels only: pick a top-level parent.")
-    has_children = conn.execute("SELECT 1 FROM categories WHERE parent_id = ? LIMIT 1", (category_id,)).fetchone()
-    if has_children:
-        raise ValueError("Move or remove its sub-categories first: categories have two levels only.")
-    if parent["direction"] != row["direction"]:
-        raise ValueError("A sub-category must be the same type (income or expense) as its parent.")
-    conn.execute("UPDATE categories SET parent_id = ? WHERE id = ?", (parent_id, category_id))
+def set_color(conn: sqlite3.Connection, user_id: int, category_id: int, color: str) -> None:
+    get(conn, user_id, category_id)
+    color = (color or "").strip().upper()
+    if color not in PALETTE:
+        raise ValueError("Pick one of the offered colours.")
+    conn.execute("UPDATE categories SET color = ? WHERE id = ?", (color, category_id))
     conn.commit()
 
 
 def delete(conn: sqlite3.Connection, user_id: int, category_id: int) -> None:
     """Remove a category that nothing uses. Used ones must be hidden instead, so history stays intact."""
     row = get(conn, user_id, category_id)
-    if conn.execute("SELECT 1 FROM categories WHERE parent_id = ? LIMIT 1", (category_id,)).fetchone():
-        raise ValueError("Delete or move its sub categories first.")
     used = conn.execute("SELECT 1 FROM entries WHERE category_id = ? LIMIT 1", (category_id,)).fetchone()
     used = used or conn.execute("SELECT 1 FROM recurring_rules WHERE category_id = ? LIMIT 1", (category_id,)).fetchone()
     if used:
