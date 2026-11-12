@@ -64,3 +64,12 @@ def test_the_heartbeat_is_retried_when_the_server_is_busy(monkeypatch):
         raise AssertionError("should raise after the last try")
     except urllib.error.HTTPError:
         assert len(calls) == 2
+
+
+def test_messages_before_the_since_date_are_read_but_not_posted():
+    from datetime import date
+
+    bodies, warnings = poll_line.payloads([LINE_IN, NEXT], since=date(2026, 12, 15))
+    assert bodies == [] and warnings == []  # both are dated 14 Dec
+    bodies, _ = poll_line.payloads([LINE_IN, NEXT], since=date(2026, 12, 14))
+    assert len(bodies) == 2

@@ -78,9 +78,29 @@ SOURCE_SQL = (
 )
 
 
+def expense_only(conn: sqlite3.Connection, user_id: int) -> bool:
+    """True when the account tracks expenses only: income is still recorded but hidden, and counts in nothing."""
+    row = conn.execute("SELECT tracking FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row is not None and row["tracking"] == "expense"
+
+
+def hide_income_months(months: list[dict]) -> list[dict]:
+    peak = max([m["expense"] for m in months] + [0])
+    return [
+        {**m, "income": 0, "income_pct": 0, "expense_pct": round(m["expense"] * 100 / peak, 1) if peak else 0}
+        for m in months
+    ]
+
+
+def hide_income(totals: dict) -> dict:
+    """The same totals with the income side blanked, for an expense-only account."""
+    return {**totals, "income": 0, "net": -totals["expense"]}
+
+
 def pending_count(conn: sqlite3.Connection, user_id: int) -> int:
+    only = " AND direction = 'expense'" if expense_only(conn, user_id) else ""
     return conn.execute(
-        "SELECT (SELECT COUNT(*) FROM entries WHERE user_id = ? AND status = 'pending_review') "
+        f"SELECT (SELECT COUNT(*) FROM entries WHERE user_id = ? AND status = 'pending_review'{only}) "
         "+ (SELECT COUNT(*) FROM source_items WHERE user_id = ? AND decision = 'pending') AS n",
         (user_id, user_id),
     ).fetchone()["n"]
@@ -143,6 +163,8 @@ def search_entries(conn: sqlite3.Connection, user_id: int, start: str, end: str,
     where = ["user_id = ?", "status != 'rejected'", "occurred_on >= ?", "occurred_on < ?"]
     args: list = [user_id, start, end]
     error = None
+    if expense_only(conn, user_id):
+        where.append("direction = 'expense'")
     if filters["q"]:
         where.append(
             "(instr(lower(COALESCE(counterparty, '')), lower(?)) > 0 "
@@ -236,13 +258,17 @@ def home_data(conn: sqlite3.Connection, user_id: int, month: str | None) -> dict
     selected = month if month and MONTH_RE.match(month) else current
     start, end = _month_bounds(selected)
     prev_start, prev_end = _month_bounds(_shift_month(selected, -1))
+    only = expense_only(conn, user_id)
     totals = stats.range_totals(conn, user_id, start, end)
     prev_expense = stats.range_totals(conn, user_id, prev_start, prev_end)["expense"]
-    income_count = conn.execute(
+    income_count = 0 if only else conn.execute(
         f"SELECT COUNT(*) AS n FROM entries WHERE user_id = ? AND status = 'confirmed' AND {entries.NOT_OFFSET} "
         "AND direction = 'income' AND occurred_on >= ? AND occurred_on < ?",
         (user_id, start, end),
     ).fetchone()["n"]
+    if only:
+        totals = hide_income(totals)
+    direction_sql = " AND direction = 'expense'" if only else ""
     spent_today = conn.execute(
         "SELECT COALESCE(SUM(amount_minor), 0) AS s, COUNT(*) AS n FROM entries "
         f"WHERE user_id = ? AND status = 'confirmed' AND {entries.NOT_OFFSET} AND direction = 'expense' "
@@ -250,17 +276,20 @@ def home_data(conn: sqlite3.Connection, user_id: int, month: str | None) -> dict
         (user_id, today.isoformat()),
     ).fetchone()
     recent = conn.execute(
-        f"SELECT *, {SOURCE_SQL} FROM entries WHERE user_id = ? AND status != 'rejected' "
+        f"SELECT *, {SOURCE_SQL} FROM entries WHERE user_id = ? AND status != 'rejected'{direction_sql} "
         "AND occurred_on >= ? AND occurred_on < ? ORDER BY occurred_on DESC, created_at DESC LIMIT 6",
         (user_id, start, end),
     ).fetchall()
     expense_change = round((totals["expense"] - prev_expense) * 100 / prev_expense, 1) if prev_expense else None
     kept = round(totals["net"] * 100 / totals["income"]) if totals["income"] else None
     confirmable = conn.execute(
-        "SELECT COUNT(*) AS n FROM entries WHERE user_id = ? AND status = 'pending_review' "
+        f"SELECT COUNT(*) AS n FROM entries WHERE user_id = ? AND status = 'pending_review'{direction_sql} "
         "AND dedupe_flag = 'none'",
         (user_id,),
     ).fetchone()["n"]
+    months = stats.monthly_totals(conn, user_id, selected, 6)
+    if only:
+        months = hide_income_months(months)
     return {
         "confirmable_count": confirmable,
         "recent": recent,
@@ -276,7 +305,7 @@ def home_data(conn: sqlite3.Connection, user_id: int, month: str | None) -> dict
         "spent_today": spent_today["s"],
         "spent_today_count": spent_today["n"],
         "breakdown": stats.category_breakdown(conn, user_id, start, end, "expense"),
-        "months": stats.monthly_totals(conn, user_id, selected, 6),
+        "months": months,
     }
 
 
@@ -286,16 +315,22 @@ def stats_data(conn: sqlite3.Connection, user_id: int, month: str | None, span: 
     selected = month if month and MONTH_RE.match(month) and month <= current else current
     span = span if span in (1, 3, 12) else 1
     start, end = stats.range_bounds(selected, span)
+    only = expense_only(conn, user_id)
+    totals = stats.range_totals(conn, user_id, start, end)
+    months = stats.monthly_totals(conn, user_id, selected, 12)
+    income = {"total": 0, "groups": []} if only else stats.category_breakdown(conn, user_id, start, end, "income")
+    if only:
+        totals, months = hide_income(totals), hide_income_months(months)
     return {
         "month": selected,
         "span": span,
         "range_start": start[:7],
         "prev_month": _shift_month(selected, -1),
         "next_month": _shift_month(selected, 1) if selected < current else None,
-        "totals": stats.range_totals(conn, user_id, start, end),
+        "totals": totals,
         "expense": stats.category_breakdown(conn, user_id, start, end, "expense"),
-        "income": stats.category_breakdown(conn, user_id, start, end, "income"),
-        "months": stats.monthly_totals(conn, user_id, selected, 12),
+        "income": income,
+        "months": months,
         "payees": stats.top_counterparties(conn, user_id, start, end),
     }
 
@@ -440,8 +475,9 @@ def review_items(conn: sqlite3.Connection, user_id: int):
         "SELECT e.*, s.subject AS src_subject, s.sender_domain AS src_domain, "
         + SOURCE_SQL.replace("entries.", "e.") + " "
         "FROM entries e LEFT JOIN source_items s ON s.id = e.source_item_id "
-        "WHERE e.user_id = ? AND e.status = 'pending_review' "
-        "ORDER BY e.occurred_on DESC, e.created_at DESC",
+        "WHERE e.user_id = ? AND e.status = 'pending_review'"
+        + (" AND e.direction = 'expense' " if expense_only(conn, user_id) else " ")
+        + "ORDER BY e.occurred_on DESC, e.created_at DESC",
         (user_id,),
     ).fetchall():
         similar = []
@@ -517,14 +553,15 @@ def merge_pending(conn: sqlite3.Connection, user_id: int, entry_id: str, target:
 
 def confirm_all_pending(conn: sqlite3.Connection, user_id: int) -> int:
     """Confirm every pending entry that is not a possible duplicate (those wait for a person). Returns the count."""
+    only = " AND direction = 'expense'" if expense_only(conn, user_id) else ""
     for row in conn.execute(
-        "SELECT * FROM entries WHERE user_id = ? AND status = 'pending_review' AND dedupe_flag = 'none'",
+        f"SELECT * FROM entries WHERE user_id = ? AND status = 'pending_review' AND dedupe_flag = 'none'{only}",
         (user_id,),
     ).fetchall():
         categorize.accept(conn, user_id, row)
     done = conn.execute(
         "UPDATE entries SET status = 'confirmed', updated_at = ? "
-        "WHERE user_id = ? AND status = 'pending_review' AND dedupe_flag = 'none'",
+        f"WHERE user_id = ? AND status = 'pending_review' AND dedupe_flag = 'none'{only}",
         (_now_iso(), user_id),
     ).rowcount
     conn.commit()

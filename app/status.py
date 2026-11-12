@@ -121,7 +121,8 @@ def collect(
     level = "fail" if free < DISK_FAIL else "warn" if free < DISK_WARN else "ok"
     checks.append(_check("Disk", level, f"{free / 1_000_000_000:.1f} GB free"))
 
-    waiting = conn.execute("SELECT COUNT(*) FROM entries WHERE user_id = ? AND status = 'pending_review'", (user["id"],)).fetchone()[0]
+    only = " AND direction = 'expense'" if user["tracking"] == "expense" else ""
+    waiting = conn.execute(f"SELECT COUNT(*) FROM entries WHERE user_id = ? AND status = 'pending_review'{only}", (user["id"],)).fetchone()[0]
     checks.append(_check("Review queue", "info", f"{waiting} waiting for a check"))
 
     problems = [c for c in checks if c["level"] in ("warn", "fail")]

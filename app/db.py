@@ -421,6 +421,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     _migration_clear_stale_duplicate_flags,
     # Entries from the same message source (KBank Live, one bank's mail) are never copies of each other.
     _migration_clear_same_source_flags,
+    # Per-account tracking mode: "both" (income and expenses) or "expense" (income is kept but hidden everywhere).
+    "ALTER TABLE users ADD COLUMN tracking TEXT NOT NULL DEFAULT 'both' CHECK (tracking IN ('both', 'expense'));",
 ]
 
 
@@ -499,6 +501,13 @@ def get_user_by_name(conn: sqlite3.Connection, username: str) -> sqlite3.Row | N
 
 def get_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def set_tracking(conn: sqlite3.Connection, user_id: int, mode: str) -> None:
+    if mode not in ("both", "expense"):
+        raise ValueError("The mode must be 'both' or 'expense'.")
+    conn.execute("UPDATE users SET tracking = ? WHERE id = ?", (mode, user_id))
+    conn.commit()
 
 
 def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:

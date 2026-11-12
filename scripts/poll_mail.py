@@ -71,7 +71,10 @@ def sync_account(
 
     counts: Counter = Counter()
     try:
-        validity, messages = source.fetch_new(account["last_uid"], account["uidvalidity"])
+        first_days = config.mail_first_days()
+        validity, messages = source.fetch_new(
+            account["last_uid"], account["uidvalidity"], first_days=first_days, limit=400 if first_days > 2 else 100
+        )
     except mail.MailError as exc:
         conn.execute("UPDATE mail_accounts SET last_error = ? WHERE id = ?", (str(exc), account["id"]))
         conn.commit()

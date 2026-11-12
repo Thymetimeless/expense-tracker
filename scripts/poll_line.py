@@ -26,14 +26,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from datetime import date
 
 from app import kbank
 
 
-def payloads(lines: list[str]) -> tuple[list[dict], list[str]]:
+def payloads(lines: list[str], since: date | None = None) -> tuple[list[dict], list[str]]:
     """The bodies to post (oldest first) and warnings. The balance of each account must chain from one of its
     messages to the next (the room mixes all accounts), otherwise a message was missed and the count to read
-    should be raised."""
+    should be raised. Messages dated before `since` are read (for the chain) but not posted."""
     out, warnings, previous = [], [], {}
     for line in lines:
         item = kbank.parse_line(line)
@@ -43,6 +44,8 @@ def payloads(lines: list[str]) -> tuple[list[dict], list[str]]:
         if item.account in previous and previous[item.account] + signed != item.balance_minor:
             warnings.append(f"balance does not chain before the message of {item.at:%d %b %H:%M}: a message may be missing")
         previous[item.account] = item.balance_minor
+        if since is not None and item.at.date() < since:
+            continue
         out.append({
             "package": kbank.LINE_PACKAGE, "title": "KBank Live", "text": line, "key": item.reference,
             "posted_at": item.at.isoformat(),
@@ -118,7 +121,8 @@ def main() -> int:
     room = os.environ.get("EXPENSE_LINE_ROOM", "KBank Live")
     count = int(os.environ.get("EXPENSE_LINE_COUNT", "40"))
     try:
-        bodies, warnings = payloads(read_room(cli, room, count))
+        since = os.environ.get("EXPENSE_LINE_SINCE")
+        bodies, warnings = payloads(read_room(cli, room, count), date.fromisoformat(since) if since else None)
         opener = sign_in(base, user, password)
         counts = Counter(post(opener, base, body) for body in bodies)
         heartbeat_with_retry(opener, base)

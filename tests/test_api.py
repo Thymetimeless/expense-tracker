@@ -267,3 +267,41 @@ def test_a_flag_with_no_candidate_left_is_cleared_when_the_queue_loads(client, d
     assert queue["pending"][0]["entry"]["possible_duplicate"] is False and queue["confirmable_count"] == 1
     conn = db.connect(db_file)
     assert conn.execute("SELECT dedupe_flag FROM entries WHERE counterparty = 'Lonely'").fetchone()[0] == "none"
+
+
+def test_expense_only_mode_hides_income_everywhere_and_switching_back_shows_it(client, db_file):
+    headers = sign_in(client)
+    assert client.get("/api/me").json()["mode"] == "both"
+    client.post("/api/entries", json=entry(amount="100.00", counterparty="Cafe"), headers=headers)
+    client.post("/api/entries", json=entry(direction="income", amount="900.00", counterparty="Boss", category="salary"), headers=headers)
+    conn = db.connect(db_file)
+    uid = conn.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+    from app import entries
+
+    for direction, amount in (("expense", 5000), ("income", 7000)):  # one waiting entry of each kind
+        entries.add_entry(conn, uid, direction=direction, amount_minor=amount, occurred_on=config.today(), counterparty="W",
+                          status="pending_review")  # fmt: skip
+    conn.commit()
+    conn.close()
+    both = client.get("/api/home").json()
+    assert both["income"] == 90000 and both["net"] == 90000 - 10000 and client.get("/api/review").json()["confirmable_count"] == 2
+
+    assert client.post("/api/mode", json={"mode": "bogus"}, headers=headers).status_code == 422
+    assert client.post("/api/mode", json={"mode": "expense"}, headers=headers).json() == {"mode": "expense"}
+    assert client.get("/api/me").json()["mode"] == "expense" and client.get("/api/me").json()["pending_count"] == 1
+
+    home = client.get("/api/home").json()
+    assert home["income"] == 0 and home["income_count"] == 0 and home["kept"] is None and home["expense"] == 10000
+    assert all(r["direction"] == "expense" for r in home["recent"]) and all(m["income"] == 0 for m in home["months"])
+    stats = client.get("/api/stats").json()
+    assert stats["totals"]["income"] == 0 and stats["income"]["groups"] == []
+    listing = client.get("/api/entries").json()
+    assert listing["income"] == 0 and all(r["direction"] == "expense" for d in listing["days"] for r in d["rows"])
+    review = client.get("/api/review").json()
+    assert [p["entry"]["direction"] for p in review["pending"]] == ["expense"] and review["confirmable_count"] == 1
+    assert client.post("/api/review/confirm-all", headers=headers).json() == {"confirmed": 1}  # the hidden income waits
+    assert all(g["direction"] != "income" for g in client.get("/api/categories/tree").json()["groups"])
+
+    assert client.post("/api/mode", json={"mode": "both"}, headers=headers).status_code == 200
+    back = client.get("/api/home").json()
+    assert back["income"] == 90000 and client.get("/api/review").json()["pending"][0]["entry"]["direction"] == "income"

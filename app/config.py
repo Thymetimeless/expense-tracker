@@ -77,6 +77,12 @@ def senders_file() -> Path:
     return Path(os.environ.get("EXPENSE_SENDERS_FILE", "data/senders.txt"))
 
 
+def mail_first_days() -> int:
+    """EXPENSE_MAIL_FIRST_DAYS: how many days back a mailbox with no saved position is read (default 2). Raised for a
+    one-time import of a whole month."""
+    return max(1, int(os.environ.get("EXPENSE_MAIL_FIRST_DAYS", "2")))
+
+
 def mail_daily_limit() -> int:
     return int(os.environ.get("EXPENSE_MAIL_DAILY_LIMIT", "60"))
 

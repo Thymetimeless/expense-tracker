@@ -153,3 +153,18 @@ def test_main_does_nothing_without_secrets_or_when_switched_off(tmp_path, monkey
 
 def test_good_fixture_is_used():
     assert GOOD["amount"] == "245.00"
+
+
+def test_a_first_read_goes_back_as_far_as_the_setting_says(conn, monkeypatch):
+    monkeypatch.setenv("EXPENSE_MAIL_FIRST_DAYS", "13")
+    source, _ = src([])
+    seen = {}
+    real = source.fetch_new
+
+    def spy(last_uid, uidvalidity, first_days=2, limit=100):
+        seen.update(first_days=first_days, limit=limit)
+        return real(last_uid, uidvalidity, first_days=first_days, limit=limit)
+
+    monkeypatch.setattr(source, "fetch_new", spy)
+    sync(conn, FakeText(), source)
+    assert seen == {"first_days": 13, "limit": 400}

@@ -34,6 +34,10 @@ class EntryBody(BaseModel):
     note: str = ""
 
 
+class ModeBody(BaseModel):
+    mode: str = ""
+
+
 class MergeBody(BaseModel):
     target: str = ""
 
@@ -203,7 +207,16 @@ def make_router(get_db, ctx) -> APIRouter:
             "username": user["username"],
             "csrf": security.csrf_token(request.session),
             "pending_count": m.pending_count(conn, user["id"]),
+            "mode": user["tracking"],
         }
+
+    @router.post("/mode")
+    def set_mode(body: ModeBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)):
+        """Switch this account between "both" (income and expenses) and "expense" (income kept but hidden)."""
+        if body.mode not in ("both", "expense"):
+            raise HTTPException(status_code=422, detail="The mode must be 'both' or 'expense'.")
+        db.set_tracking(conn, user["id"], body.mode)
+        return {"mode": body.mode}
 
     @router.post("/logout")
     def logout(request: Request, user: sqlite3.Row = Depends(writer)):
@@ -360,6 +373,8 @@ def make_router(get_db, ctx) -> APIRouter:
     @router.get("/categories/tree")
     def category_admin(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
         groups = categories.tree(conn, user["id"], include_hidden=True)
+        if user["tracking"] == "expense":
+            groups = [g for g in groups if g["direction"] != "income"]
         counts = {
             r["category_id"]: r["n"]
             for r in conn.execute(
@@ -426,7 +441,11 @@ def make_router(get_db, ctx) -> APIRouter:
     @router.get("/recurring")
     def rules(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
         return {
-            "rules": [rule_json(r) for r in recurring.list_rules(conn, user["id"], config.today())],
+            "rules": [
+                rule_json(r)
+                for r in recurring.list_rules(conn, user["id"], config.today())
+                if not (user["tracking"] == "expense" and r["direction"] == "income")
+            ],
             "today": config.today().isoformat(),
         }
 
