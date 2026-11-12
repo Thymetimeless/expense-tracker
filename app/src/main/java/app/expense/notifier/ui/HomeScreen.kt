@@ -128,7 +128,7 @@ private fun HomeBody(
                 Text("No confirmed expenses yet.", color = Tokens.Muted)
             } else {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Donut(h.breakdown.groups, Format.minor(h.breakdown.total)) }
-                h.breakdown.groups.take(5).forEachIndexed { i, g ->
+                h.breakdown.groups.forEachIndexed { i, g ->
                     if (i > 0) Divider1()
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(12.dp).background(parseColor(g.color), RoundedCornerShape(3.dp)))

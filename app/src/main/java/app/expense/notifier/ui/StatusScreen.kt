@@ -98,6 +98,8 @@ fun StatusScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
             AppButton("Check again", { tick++ }, Modifier.fillMaxWidth(), kind = Kind.Outline)
+            // An account the reader is not enabled for has nothing to test.
+            if (list.none { it.name == "Reader (agy)" && it.level == "info" }) {
             AppButton(
                 if (testing) "Testing the reader (about 15 seconds)..." else "Test the reader now",
                 {
@@ -116,6 +118,7 @@ fun StatusScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Modifier.fillMaxWidth(), enabled = !testing && list.none { it.name == "Connection" && it.level == "fail" },
             )
             Text("The reader test sends one made-up receipt to Google through agy.", fontSize = 13.sp, color = Tokens.Muted)
+            }
         }
     }
 }

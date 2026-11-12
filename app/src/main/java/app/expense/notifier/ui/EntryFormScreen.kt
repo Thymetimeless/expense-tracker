@@ -238,9 +238,6 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
 fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         DirectionSwitch(d.direction) { onChange(d.copy(direction = it, category = "")) }
-        Labeled("Paid by (optional)") {
-            Segmented(listOf("" to "Not set", "card" to "Card", "cash" to "Cash", "transfer" to "Transfer"), if (d.payment == "qr") "transfer" else d.payment) { onChange(d.copy(payment = it)) }
-        }
         Labeled("Amount (THB)") {
             OutlinedTextField(
                 value = d.amount, onValueChange = { onChange(d.copy(amount = it)) },
@@ -258,6 +255,9 @@ fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit)
             )
         }
         CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { onChange(d.copy(category = it)) }
+        Labeled("Paid by (optional)") {
+            Segmented(listOf("" to "Not set", "card" to "Card", "cash" to "Cash", "transfer" to "Transfer"), if (d.payment == "qr") "transfer" else d.payment) { onChange(d.copy(payment = it)) }
+        }
         Labeled("Note (optional)") {
             OutlinedTextField(
                 value = d.note, onValueChange = { onChange(d.copy(note = it)) },
