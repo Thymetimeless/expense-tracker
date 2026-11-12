@@ -82,7 +82,7 @@ def collect(
     if not reader_ready:
         checks.append(_check("Reader (agy)", "warn", "Switched off (EXPENSE_READER_ENABLED)"))
     elif not reader_for_user:
-        checks.append(_check("Reader (agy)", "warn", "Not enabled for this account"))
+        checks.append(_check("Reader (agy)", "info", "Not enabled for this account"))
     else:
         last = conn.execute(
             "SELECT MAX(at) FROM (SELECT created_at AS at FROM source_items WHERE user_id = ? "

@@ -118,3 +118,10 @@ def test_the_reader_test_is_refused_when_the_reader_is_off(db_file):
         headers = sign_in(client)
         result = client.post("/api/status/test-reader", headers=headers).json()
         assert result["ok"] is False and "not switched on" in result["message"]
+
+
+def test_an_account_without_the_reader_is_not_a_problem(conn, tmp_path):
+    db.set_setting(conn, status.HEARTBEAT_LINE, datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    report = collect(conn, tmp_path, reader_for_user=False)
+    assert levels(report)["Reader (agy)"] == "info"
+    assert "Reader (agy)" not in [c["name"] for c in report["checks"] if c["level"] in ("warn", "fail")]
