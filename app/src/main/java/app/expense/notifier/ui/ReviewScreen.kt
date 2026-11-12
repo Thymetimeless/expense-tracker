@@ -89,7 +89,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                 // The amount sits beside the name so the lines below get the full width (a 28-character reference fits).
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(Format.payeeName(e.counterparty, e.cardCheck), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-                                    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+                                    AmountWithPayment(e)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(Format.dayAndTime(e.occurredOn, today, e.time), fontSize = 14.sp, color = Tokens.Muted)
@@ -98,8 +98,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                         Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
                                     }
                                 }
-                                (if (e.counterparty == null && e.cardCheck == "card") Format.noteWithoutCardLabel(e.note) else e.note?.takeIf { it.isNotBlank() })
-                                    ?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
+                                EntryNote(e.note)
                                 e.cardWaitUntil?.let { Row { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) } }
                             }
                         }

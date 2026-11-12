@@ -56,6 +56,23 @@ object Format {
         }.getOrDefault(it.take(16).replace('T', ' '))
     }
 
+    /**
+     * The label under the amount: how the receipt or the owner says it was paid, else a card payment found by the bank
+     * check (no bank mail). A transfer gets no label.
+     */
+    fun paymentLabel(payment: String?, cardCheck: String?): String? = when (payment ?: if (cardCheck == "card") "card" else null) {
+        "card" -> "Card payment"
+        "cash" -> "Cash"
+        "qr" -> "QR payment"
+        else -> null
+    }
+
+    private val RIDE = Regex("^(.+?): (.+) to (.+)$")
+
+    /** A ride note "Saver Bike: A to B" as (type, from, to); null for any other note. */
+    fun ride(note: String?): Triple<String, String, String>? =
+        note?.let { RIDE.find(it) }?.destructured?.let { (type, from, to) -> Triple(type, from, to) }
+
     /** What to call an entry with no payee: a card payment is named for what it is, anything else is unknown. */
     fun payeeName(counterparty: String?, cardCheck: String?): String =
         counterparty ?: if (cardCheck == "card") "Card payment" else "Unknown payee"

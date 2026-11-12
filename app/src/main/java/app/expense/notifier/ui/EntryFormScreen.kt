@@ -79,7 +79,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 val full = vm.call { entryDetail(entryId!!) }
                 detail = full
                 val e = full.entry
-                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty())
+                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty(), e.payment.orEmpty())
             } catch (e: ApiException) {
                 loadError = e.message
             }
@@ -238,6 +238,9 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
 fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         DirectionSwitch(d.direction) { onChange(d.copy(direction = it, category = "")) }
+        Labeled("Paid by (optional)") {
+            Segmented(listOf("" to "Not set", "card" to "Card", "cash" to "Cash", "qr" to "QR"), d.payment) { onChange(d.copy(payment = it)) }
+        }
         Labeled("Amount (THB)") {
             OutlinedTextField(
                 value = d.amount, onValueChange = { onChange(d.copy(amount = it)) },

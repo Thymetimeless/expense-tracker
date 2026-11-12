@@ -28,6 +28,7 @@ data class Entry(
     val cardWaitUntil: String? = null,
     val time: String? = null,
     val cardCheck: String? = null,
+    val payment: String? = null,
 ) {
     val pending: Boolean get() = status == "pending_review"
     val income: Boolean get() = direction == "income"
@@ -50,6 +51,7 @@ data class Entry(
             cardWaitUntil = o.str("card_wait_until"),
             time = o.str("time"),
             cardCheck = o.str("card_check"),
+            payment = o.str("payment"),
         )
     }
 }
@@ -261,10 +263,12 @@ data class EntryDraft(
     val counterparty: String = "",
     val category: String = "",
     val note: String = "",
+    /** card, cash, qr, transfer or empty (not set). */
+    val payment: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("direction", direction).put("amount", amount).put("occurred_on", occurredOn)
-        .put("counterparty", counterparty).put("category", category).put("note", note)
+        .put("counterparty", counterparty).put("category", category).put("note", note).put("payment", payment)
 }
 
 data class AddResult(val duplicate: Boolean, val month: String)

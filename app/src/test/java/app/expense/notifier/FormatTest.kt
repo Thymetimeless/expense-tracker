@@ -70,6 +70,22 @@ class FormatTest {
     }
 
     @Test
+    fun thePaymentLabelComesFromTheReceiptOrTheBankCheck() {
+        assertEquals("Cash", Format.paymentLabel("cash", "card"))  // what the receipt prints wins
+        assertEquals("Card payment", Format.paymentLabel(null, "card"))
+        assertEquals("QR payment", Format.paymentLabel("qr", null))
+        assertEquals(null, Format.paymentLabel("transfer", "card"))
+        assertEquals(null, Format.paymentLabel(null, "waiting"))
+    }
+
+    @Test
+    fun aRideNoteSplitsIntoTypeAndRoute() {
+        assertEquals(Triple("Saver Bike", "Home Apartment", "Faculty Of Engineering - Chula"), Format.ride("Saver Bike: Home Apartment to Faculty Of Engineering - Chula"))
+        assertEquals(null, Format.ride("2 coffees"))
+        assertEquals(null, Format.ride(null))
+    }
+
+    @Test
     fun anEntryWithoutAPayeeIsNamedForWhatItIs() {
         assertEquals("Grab", Format.payeeName("Grab", "card"))
         assertEquals("Card payment", Format.payeeName(null, "card"))
