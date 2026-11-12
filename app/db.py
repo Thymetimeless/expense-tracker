@@ -142,6 +142,30 @@ def _migration_clear_stale_duplicate_flags(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE entries SET dedupe_flag = 'none' WHERE id = ?", (row["id"],))
 
 
+def _migration_clear_same_source_flags(conn: sqlite3.Connection) -> None:
+    """A waiting entry flagged "possible duplicate" only because of entries that came through the same message source
+    (two KBank Live messages of 25.00 a minute apart) is not a duplicate: each message is a real payment."""
+    for row in conn.execute(
+        "SELECT id, user_id, direction, amount_minor, occurred_on, occurred_on_estimated, occurred_time FROM entries "
+        "WHERE status = 'pending_review' AND dedupe_flag = 'possible_duplicate'"
+    ).fetchall():
+        when = datetime.fromisoformat(row["occurred_on"]).date()
+        others = conn.execute(
+            "SELECT id, occurred_on, occurred_on_estimated, occurred_time FROM entries WHERE user_id = ? AND id != ? "
+            "AND direction = ? AND amount_minor = ? AND status != 'rejected' AND occurred_on BETWEEN ? AND ?",
+            (row["user_id"], row["id"], row["direction"], row["amount_minor"],
+             (when - timedelta(days=1)).isoformat(), (when + timedelta(days=1)).isoformat()),
+        ).fetchall()  # fmt: skip
+        real = [
+            o for o in others
+            if not dedupe.came_from_same_source(conn, row["id"], o["id"])
+            and (row["occurred_on_estimated"] or o["occurred_on_estimated"]
+                 or not dedupe.moments_differ(when, row["occurred_time"], o["occurred_on"], o["occurred_time"]))
+        ]  # fmt: skip
+        if not real:
+            conn.execute("UPDATE entries SET dedupe_flag = 'none' WHERE id = ?", (row["id"],))
+
+
 def _migration_photos(conn: sqlite3.Connection) -> None:
     """Slip photos from the phone: an allow-list of albums, and 'photo' as a third kind of source item.
 
@@ -395,6 +419,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     _migration_flat_colours,
     # Entries flagged "possible duplicate" whose printed times are far apart are separate payments.
     _migration_clear_stale_duplicate_flags,
+    # Entries from the same message source (KBank Live, one bank's mail) are never copies of each other.
+    _migration_clear_same_source_flags,
 ]
 
 

@@ -34,6 +34,31 @@ def moments_differ(day: date, hhmm: str | None, other_day: str, other_hhmm: str 
     return abs(mine - theirs) > timedelta(minutes=LOOSE_MINUTES)
 
 
+_KIND = "COALESCE(s.sender_domain, s.source_type)"
+
+
+def came_from_same_source(conn: sqlite3.Connection, entry_id: str, other_id: str | None = None, kind: str | None = None) -> bool:
+    """True when `entry_id` and another entry (`other_id`) or a new item of source `kind` both came through the same
+    message source (KBank Live in LINE, one bank's mail...). Every message of such a source is a real, separate event,
+    so two of them are never the same payment, even with equal amounts and times. Slip photos do not count: the
+    same slip can be photographed twice."""
+    if other_id:
+        row = conn.execute(
+            "SELECT 1 FROM entry_sources a JOIN source_items s ON s.id = a.source_item_id "
+            f"JOIN entry_sources b ON b.entry_id = ? JOIN source_items t ON t.id = b.source_item_id "
+            f"WHERE a.entry_id = ? AND {_KIND} != 'photo' AND {_KIND} = COALESCE(t.sender_domain, t.source_type) LIMIT 1",
+            (other_id, entry_id),
+        ).fetchone()
+    elif kind and kind != "photo":
+        row = conn.execute(
+            f"SELECT 1 FROM entry_sources a JOIN source_items s ON s.id = a.source_item_id WHERE a.entry_id = ? AND {_KIND} = ?",
+            (entry_id, kind),
+        ).fetchone()
+    else:
+        return False
+    return row is not None
+
+
 def normalize_txn_ref(raw) -> str | None:
     """Upper-case letters and digits only. Too short or too long means 'no reference'."""
     if not isinstance(raw, str):
@@ -50,6 +75,7 @@ class Candidate:
     date_estimated: bool = False
     txn_ref: str | None = None  # already normalized
     occurred_time: str | None = None  # HH:MM printed in the source; None when unknown or estimated
+    kind: str | None = None  # the message source of the new item (sender domain or package); None when unknown
 
 
 @dataclass
@@ -87,6 +113,8 @@ def classify(conn: sqlite3.Connection, user_id: int, new: Candidate, same_batch:
         both_refs = bool(new.txn_ref) and bool(row["txn_ref"])
         if same_day and exact_dates and both_refs and new.txn_ref == row["txn_ref"]:
             return Verdict("duplicate", entry_id=row["id"])
+        if came_from_same_source(conn, row["id"], kind=new.kind):
+            continue  # another message of the same source (not a resend: the reference differs): a separate payment
         undecidable = not both_refs or not exact_dates
         if not undecidable and same_batch and row["import_batch_id"] == same_batch:
             continue

@@ -115,3 +115,33 @@ def test_duplicate_wins_over_review(conn):
     exact = add(conn, ref="REF-12345")
     verdict = dedupe.classify(conn, 1, new(txn_ref="REF12345"))
     assert verdict.action == "duplicate" and verdict.entry_id == exact
+
+
+def from_source(conn, entry_id, domain, source_type="notification"):
+    sid = f"s-{entry_id}-{domain}"
+    conn.execute(
+        "INSERT INTO source_items (id, user_id, source_type, external_id, sender_domain, received_at, created_at, prefilter_result, decision) "
+        "VALUES (?, 1, ?, ?, ?, '2026-11-07T00:00:00+00:00', '2026-11-07T00:00:00+00:00', 'passed', 'created')",
+        (sid, source_type, sid, domain),
+    )
+    entries.link_source(conn, entry_id, sid, "created")
+    conn.commit()
+
+
+def test_two_messages_of_the_same_source_are_never_copies(conn):
+    first = add(conn, amount=2500, ref="KPLUS1111")
+    from_source(conn, first, "line.kbank")
+    other_kind = new(amount_minor=2500, txn_ref="KPLUS2222", kind="line.kbank")
+    assert dedupe.classify(conn, 1, other_kind).possible_duplicate is False  # same source: a separate payment
+    assert dedupe.classify(conn, 1, new(amount_minor=2500, txn_ref="KPLUS2222", kind="grab.com")).possible_duplicate is True
+
+
+def test_same_source_check_between_two_entries_ignores_photos(conn):
+    a, b = add(conn, amount=2500, ref="A1111"), add(conn, amount=2500, ref="B2222")
+    from_source(conn, a, "line.kbank")
+    from_source(conn, b, "line.kbank")
+    assert dedupe.came_from_same_source(conn, a, b)
+    c, d = add(conn, amount=900, ref="C3333"), add(conn, amount=900, ref="D4444")
+    from_source(conn, c, "photo", "photo")
+    from_source(conn, d, "photo", "photo")
+    assert not dedupe.came_from_same_source(conn, c, d)  # the same slip can be photographed twice

@@ -463,7 +463,7 @@ def review_items(conn: sqlite3.Connection, user_id: int):
             similar = [
                 {**dict(s), "sources": [x["label"] for x in entry_sources(conn, user_id, s["id"])]}
                 for s in similar_rows
-                if not (  # same rule as dedupe.classify: printed times far apart are two payments
+                if not dedupe.came_from_same_source(conn, row["id"], s["id"]) and not (  # same rule as dedupe.classify: printed times far apart are two payments
                     not row["occurred_on_estimated"] and not s["occurred_on_estimated"]
                     and dedupe.moments_differ(when, row["occurred_time"], s["occurred_on"], s["occurred_time"])
                 )
