@@ -281,7 +281,7 @@ def test_validate_unknown_direction_and_flags():
 
 def test_validate_keeps_a_short_clean_description():
     assert extract.validate_extraction(dict(GOOD, description="  Saver Bike ride\x00 "), TODAY).description == "Saver Bike ride"
-    assert len(extract.validate_extraction(dict(GOOD, description="d" * 500), TODAY).description) == 100
+    assert len(extract.validate_extraction(dict(GOOD, description="d" * 500), TODAY).description) == 200
     assert extract.validate_extraction(dict(GOOD, description=None), TODAY).description is None
     older = {k: v for k, v in GOOD.items() if k != "description"}  # answers from before the field existed
     assert extract.validate_extraction(older, TODAY).description is None
