@@ -48,6 +48,14 @@ object Format {
         return "$month ${iso.substring(8, 10).toInt()}"
     }
 
+    /** "5 Nov 16:20" in this phone's time zone for an ISO timestamp from the server; the raw text if it cannot be read. */
+    fun sourceTime(iso: String?): String? = iso?.let {
+        runCatching {
+            java.time.OffsetDateTime.parse(it).atZoneSameInstant(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.US))
+        }.getOrDefault(it.take(16).replace('T', ' '))
+    }
+
     /** A readable name for where an entry came from: package names of the poller and the bank apps are not for people. */
     fun sourceName(domain: String?): String? = when (domain) {
         "line.kbank" -> "KBank Live"

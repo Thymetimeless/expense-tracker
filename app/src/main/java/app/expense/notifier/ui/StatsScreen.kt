@@ -113,12 +113,6 @@ private fun BreakdownPanel(title: String, data: Breakdown) {
                             Text(String.format(java.util.Locale.US, "%.1f%%", g.pct), Modifier.width(56.dp), fontSize = 14.sp, color = Tokens.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             Text(Format.minor(g.total), Modifier.width(96.dp), fontWeight = FontWeight.SemiBold, color = Tokens.Text, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                         }
-                        g.children.forEach { c ->
-                            Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(Format.capFirst(c.name), fontSize = 14.sp, color = Tokens.Muted)
-                                Text(Format.minor(c.total), fontSize = 14.sp, color = Tokens.Muted)
-                            }
-                        }
                     }
                 }
             }

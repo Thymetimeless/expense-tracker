@@ -24,6 +24,7 @@ data class Entry(
     val source: String?,
     val possibleDuplicate: Boolean,
     val offset: Boolean,
+    val categoryColor: String? = null,
 ) {
     val pending: Boolean get() = status == "pending_review"
     val income: Boolean get() = direction == "income"
@@ -42,9 +43,16 @@ data class Entry(
             source = o.str("source"),
             possibleDuplicate = o.optBoolean("possible_duplicate"),
             offset = o.optBoolean("offset"),
+            categoryColor = o.str("category_color"),
         )
     }
 }
+
+/** One thing an entry was built from: "KBank Live (LINE)", "Slip photo" ... [at] is when that source arrived. */
+data class EntrySource(val label: String, val at: String?)
+
+/** An entry opened on its own: the entry plus where it came from, its reference and its exact time. */
+data class EntryDetail(val entry: Entry, val ref: String?, val time: String?, val sources: List<EntrySource>)
 
 data class SubTotal(val name: String, val total: Long)
 
@@ -152,7 +160,17 @@ data class EntriesPage(
     }
 }
 
-data class Similar(val id: String, val occurredOn: String, val counterparty: String?, val txnRef: String?)
+/** An entry that might be the same payment as a waiting one: enough to recognise it without opening it. */
+data class Similar(
+    val id: String,
+    val occurredOn: String,
+    val time: String?,
+    val counterparty: String?,
+    val direction: String,
+    val amountMinor: Long,
+    val confirmed: Boolean,
+    val sources: List<String>,
+)
 
 data class ReviewItem(val entry: Entry, val srcSubject: String?, val srcDomain: String?, val txnRef: String?, val similar: List<Similar>)
 
@@ -168,7 +186,13 @@ data class ReviewQueue(val pending: List<ReviewItem>, val details: List<MailDeta
                     srcSubject = e.str("src_subject"),
                     srcDomain = e.str("src_domain"),
                     txnRef = e.str("txn_ref"),
-                    similar = p.list("similar").map { Similar(it.getString("id"), it.getString("occurred_on"), it.str("counterparty"), it.str("txn_ref_raw")) },
+                    similar = p.list("similar").map {
+                        Similar(
+                            it.getString("id"), it.getString("occurred_on"), it.str("occurred_time"), it.str("counterparty"),
+                            it.getString("direction"), it.getLong("amount_minor"), it.getString("status") == "confirmed",
+                            it.getJSONArray("sources").let { a -> List(a.length()) { i -> a.getString(i) } },
+                        )
+                    },
                 )
             },
             details = o.list("details").map { MailDetail(it.getString("id"), it.str("subject"), it.str("sender_domain"), it.getString("received_at")) },
@@ -214,7 +238,7 @@ data class Stats(
     }
 }
 
-data class CategoryNode(val name: String, val direction: String, val children: List<String>)
+data class CategoryNode(val name: String, val direction: String, val color: String?)
 
 /** What the Add and Edit forms send. [amount] is typed text such as "245.50"; the server checks it like the web form. */
 data class EntryDraft(

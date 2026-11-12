@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -318,16 +319,17 @@ fun EntryRow(
                     )
                     Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
                 }
-                val line = listOfNotNull(
-                    if (showDate) Format.shortDay(e.occurredOn, today) else null,
-                    e.category?.let { Format.capFirst(it) },
-                ).joinToString(" · ")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (line.isNotEmpty()) Text(line, fontSize = 14.sp, color = Tokens.Muted)
+                    if (showDate) Text(Format.shortDay(e.occurredOn, today), fontSize = 14.sp, color = Tokens.Muted)
+                    e.category?.let {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ColorDot(e.categoryColor, 10.dp)
+                            Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
+                        }
+                    }
                     if (e.categorySuggested) Badge("Suggested", Tokens.AccentSoft, Tokens.Accent)
                     if (e.pending) Badge("Needs review", Tokens.WarnSoft, Tokens.Warn)
                     if (e.offset) Badge("Offset", Tokens.AccentSoft, Tokens.Accent)
-                    e.source?.let { Badge(it, Tokens.AccentSoft, Tokens.Accent) }
                 }
                 if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
             }
@@ -417,6 +419,12 @@ fun <T> SearchableSelect(label: String, text: String, options: List<Pair<T, Stri
             dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** The small round colour of a category (grey when it has none). */
+@Composable
+fun ColorDot(color: String?, size: androidx.compose.ui.unit.Dp = 12.dp) {
+    Box(Modifier.size(size).background(color?.let(::parseColor) ?: Tokens.Muted, CircleShape))
 }
 
 /** A drop-down of [options] (value to label). Shows [text] as the chosen one. */

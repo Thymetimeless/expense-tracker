@@ -48,11 +48,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.expense.notifier.api.ApiException
 import app.expense.notifier.api.CategoryNode
+import app.expense.notifier.api.EntryDetail
 import app.expense.notifier.api.EntryDraft
 import app.expense.notifier.api.addEntry
 import app.expense.notifier.api.categories
 import app.expense.notifier.api.deleteEntry
-import app.expense.notifier.api.entry
+import app.expense.notifier.api.entryDetail
 import app.expense.notifier.api.updateEntry
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -64,6 +65,7 @@ import java.time.ZoneOffset
 fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
     val editing = entryId != null
     var draft by remember(entryId) { mutableStateOf<EntryDraft?>(if (editing) null else EntryDraft(occurredOn = Format.today())) }
+    var detail by remember(entryId) { mutableStateOf<EntryDetail?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -74,7 +76,9 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
     if (editing && draft == null) {
         LaunchedEffect(entryId) {
             try {
-                val e = vm.call { entry(entryId!!) }
+                val full = vm.call { entryDetail(entryId!!) }
+                detail = full
+                val e = full.entry
                 draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty())
             } catch (e: ApiException) {
                 loadError = e.message
@@ -122,6 +126,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 AppButton("Cancel", onDone, Modifier.fillMaxWidth(), kind = Kind.Ghost)
             }
         }
+        detail?.takeIf { editing }?.let { SourcesPanel(it) }
         if (editing) AppButton("Delete this entry", { confirmDelete = true }, Modifier.fillMaxWidth(), kind = Kind.Danger)
     }
 
@@ -200,7 +205,7 @@ fun DateField(value: String, label: String = "Date", onClear: (() -> Unit)? = nu
     }
 }
 
-/** A category drop-down for [direction]: "Food" for a main category, "Food › Groceries" for a sub category. */
+/** A category drop-down for [direction], each category with its colour dot. */
 @Composable
 fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: String, allowAny: Boolean = false, onChange: (String) -> Unit) {
     val loader = rememberLoader(vm, value) { categories(value) }
@@ -208,7 +213,7 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
     val groups: List<CategoryNode> = (loader.state as? Load.Ready)?.value.orEmpty().filter { direction == null || it.direction == direction }
     Labeled(label) { Box {
         OutlinedTextField(
-            value = if (value.isEmpty()) (if (allowAny) "Any category" else "No category") else categoryLabel(groups, value),
+            value = if (value.isEmpty()) (if (allowAny) "Any category" else "No category") else Format.capFirst(value),
             onValueChange = {}, readOnly = true, singleLine = true,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
             trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp).rotate(90f)) },
@@ -217,13 +222,11 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text(if (allowAny) "Any category" else "No category") }, onClick = { onChange(""); open = false })
             groups.forEach { g ->
-                DropdownMenuItem(text = { Text(Format.capFirst(g.name), fontWeight = FontWeight.SemiBold) }, onClick = { onChange(g.name); open = false })
-                g.children.forEach { c ->
-                    DropdownMenuItem(
-                        text = { Text(Format.capFirst(g.name) + " › " + Format.capFirst(c)) },
-                        onClick = { onChange(c); open = false },
-                    )
-                }
+                DropdownMenuItem(
+                    leadingIcon = { ColorDot(g.color, 12.dp) },
+                    text = { Text(Format.capFirst(g.name)) },
+                    onClick = { onChange(g.name); open = false },
+                )
             }
         }
     } }
@@ -260,8 +263,24 @@ fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit)
     }
 }
 
-/** "Food › Groceries" for a sub category, "Food" for a main one. */
-private fun categoryLabel(groups: List<CategoryNode>, value: String): String {
-    val parent = groups.firstOrNull { g -> g.children.any { it.equals(value, ignoreCase = true) } }
-    return if (parent != null) Format.capFirst(parent.name) + " › " + Format.capFirst(value) else Format.capFirst(value)
+/** Read-only: every source this entry was built from, then its reference. Only shown when an entry is opened. */
+@Composable
+private fun SourcesPanel(d: EntryDetail) {
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionTitle("Where this came from")
+            d.sources.forEach { s ->
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(s.label, color = Tokens.Text)
+                    Format.sourceTime(s.at)?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
+                }
+            }
+            d.time?.let { Text("Transaction time $it", fontSize = 14.sp, color = Tokens.Muted) }
+            d.ref?.let {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text("Ref $it", fontSize = 13.sp, color = Tokens.Muted)
+                }
+            }
+        }
+    }
 }

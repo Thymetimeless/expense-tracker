@@ -26,6 +26,15 @@ fun ApiClient.entries(month: String? = null, filter: EntriesFilter = EntriesFilt
 
 fun ApiClient.entry(id: String): Entry = Entry.parse(get("/api/entries/" + seg(id)))
 
+/** The entry with its sources and reference, for the edit screen. */
+fun ApiClient.entryDetail(id: String): EntryDetail {
+    val o = get("/api/entries/" + seg(id))
+    return EntryDetail(
+        Entry.parse(o), o.str("ref"), o.str("time"),
+        o.list("sources").map { EntrySource(it.getString("label"), it.str("at")) },
+    )
+}
+
 fun ApiClient.addEntry(draft: EntryDraft): AddResult {
     val reply = post("/api/entries", draft.toJson())
     return AddResult(reply.getBoolean("duplicate"), reply.getString("month"))
@@ -59,5 +68,5 @@ fun ApiClient.stats(month: String? = null, span: Int = 1): Stats = Stats.parse(g
 /** The category tree for a picker. [current] keeps an old, hidden category visible when editing an entry that uses it. */
 fun ApiClient.categories(current: String = ""): List<CategoryNode> {
     val groups: JSONArray = get("/api/categories" + query("current" to current)).getJSONArray("groups")
-    return groups.objects().map { g -> CategoryNode(g.getString("name"), g.getString("direction"), g.list("children").map { it.getString("name") }) }
+    return groups.objects().map { g -> CategoryNode(g.getString("name"), g.getString("direction"), g.str("color")) }
 }

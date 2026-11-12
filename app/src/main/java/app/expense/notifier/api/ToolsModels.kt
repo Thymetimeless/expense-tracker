@@ -11,19 +11,22 @@ data class CategoryAdminNode(
     val hidden: Boolean,
     val count: Int,
     val direction: String,
-    val children: List<CategoryAdminNode>,
+    val color: String,
 ) {
     companion object {
-        fun parse(o: JSONObject, direction: String? = null): CategoryAdminNode = CategoryAdminNode(
+        fun parse(o: JSONObject): CategoryAdminNode = CategoryAdminNode(
             id = o.getLong("id"),
             name = o.getString("name"),
             hidden = o.getBoolean("hidden"),
             count = o.getInt("count"),
-            direction = direction ?: o.getString("direction"),
-            children = o.list("children").map { parse(it, direction ?: o.getString("direction")) },
+            direction = o.getString("direction"),
+            color = o.optString("color", "#6B7280"),
         )
     }
 }
+
+/** The colours a category can have, and the categories themselves. */
+data class CategoryAdmin(val palette: List<String>, val groups: List<CategoryAdminNode>)
 
 data class Rule(
     val id: Long,

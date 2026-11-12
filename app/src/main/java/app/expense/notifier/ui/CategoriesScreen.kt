@@ -1,6 +1,8 @@
 package app.expense.notifier.ui
 
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,11 +39,11 @@ import app.expense.notifier.api.categoryTree
 import app.expense.notifier.api.createCategory
 import app.expense.notifier.api.deleteCategory
 import app.expense.notifier.api.hideCategory
-import app.expense.notifier.api.moveCategory
+import app.expense.notifier.api.setCategoryColor
 import app.expense.notifier.api.renameCategory
 import kotlinx.coroutines.launch
 
-/** Two levels of categories, per direction: add, rename, move, hide or delete. */
+/** The categories of each direction, each with a colour: add, rename, recolour, hide or delete. */
 @Composable
 fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
     val loader = rememberLoader(vm, Unit) { categoryTree() }
@@ -65,25 +67,22 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ScreenHeader("Categories", onBack)
-        HelpText("Two levels: a main category and its sub categories. Hiding a category keeps old entries as they are and only removes it from the pickers.")
+        HelpText("Each category has a colour that is used in the charts and lists. Hiding a category keeps old entries as they are and only removes it from the pickers.")
         problem?.let { ErrorBox(it) }
-        LoadView(loader) { groups ->
+        LoadView(loader) { data ->
             listOf("expense", "income").forEach { direction ->
-                val mine = groups.filter { it.direction == direction }
+                val mine = data.groups.filter { it.direction == direction }
                 Panel {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         SectionTitle(Format.capFirst(direction), Modifier.padding(bottom = 8.dp))
-                        mine.forEach { g ->
-                            CategoryRow(g, main = true, open = openId == g.id, mains = mine, onToggle = { openId = if (openId == g.id) null else g.id }, ::act, vm) { deleting = it }
-                            g.children.forEachIndexed { i, c ->
-                                if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 20.dp).height(1.dp).background(Tokens.Line))
-                                CategoryRow(c, main = false, open = openId == c.id, mains = mine, onToggle = { openId = if (openId == c.id) null else c.id }, ::act, vm) { deleting = it }
-                            }
+                        mine.forEachIndexed { i, g ->
+                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Line))
+                            CategoryRow(g, data.palette, open = openId == g.id, onToggle = { openId = if (openId == g.id) null else g.id }, ::act, vm) { deleting = it }
                         }
                     }
                 }
             }
-            AddCategory(groups, ::act, vm)
+            AddCategory(data.palette, ::act, vm)
         }
     }
 
@@ -101,29 +100,25 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
 @Composable
 private fun CategoryRow(
     c: CategoryAdminNode,
-    main: Boolean,
+    palette: List<String>,
     open: Boolean,
-    mains: List<CategoryAdminNode>,
     onToggle: () -> Unit,
     act: (suspend () -> Unit) -> Unit,
     vm: AppViewModel,
     onDelete: (CategoryAdminNode) -> Unit,
 ) {
     var name by remember(c.id, c.name) { mutableStateOf(c.name) }
-    Column(Modifier.fillMaxWidth().padding(start = if (main) 0.dp else 20.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .background(if (main) Tokens.Soft else Tokens.Card, RoundedCornerShape(10.dp))
-                .clickable(onClick = onToggle).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = onToggle).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            ColorDot(c.color, 14.dp)
             // Name, a short count (only when there is one) and Edit share one line, so rows stay low.
-            Text(
-                Format.capFirst(c.name), Modifier.weight(1f).padding(vertical = 6.dp), fontWeight = if (main) FontWeight.Bold else FontWeight.Normal,
-                color = if (c.hidden) Tokens.Muted else Tokens.Text,
-            )
+            Text(Format.capFirst(c.name), Modifier.weight(1f).padding(vertical = 6.dp), fontWeight = FontWeight.SemiBold, color = if (c.hidden) Tokens.Muted else Tokens.Text)
             val meta = listOfNotNull(if (c.count > 0) "${c.count} ${if (c.count == 1) "entry" else "entries"}" else null, if (c.hidden) "hidden" else null).joinToString(" · ")
-            if (meta.isNotEmpty()) Text(meta, fontSize = 13.sp, color = Tokens.Muted, modifier = Modifier.padding(end = 12.dp))
+            if (meta.isNotEmpty()) Text(meta, fontSize = 13.sp, color = Tokens.Muted)
             Text(if (open) "Close" else "Edit", color = Tokens.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
         if (open) {
@@ -133,12 +128,8 @@ private fun CategoryRow(
                     shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
                 )
                 AppButton("Rename", { act { vm.call { renameCategory(c.id, name) } } }, Modifier.fillMaxWidth(), kind = Kind.Outline, enabled = name.isNotBlank() && name != c.name)
-                val parents = mains.filter { it.id != c.id }
-                val currentParent = mains.firstOrNull { p -> p.children.any { it.id == c.id } }
-                SelectField(
-                    "Main category", currentParent?.let { Format.capFirst(it.name) } ?: "None (this is a main category)",
-                    listOf<Pair<Long?, String>>(null to "None (this is a main category)") + parents.filter { it.id != c.id }.map { it.id to Format.capFirst(it.name) },
-                ) { picked -> act { vm.call { moveCategory(c.id, picked) } } }
+                Text("Colour", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Tokens.Text)
+                ColorChoice(palette, c.color) { picked -> act { vm.call { setCategoryColor(c.id, picked) } } }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppButton(if (c.hidden) "Show again" else "Hide", { act { vm.call { hideCategory(c.id, !c.hidden) } } }, Modifier.weight(1f), kind = Kind.Outline)
                     AppButton("Delete", { onDelete(c) }, Modifier.weight(1f), kind = Kind.Danger)
@@ -148,26 +139,39 @@ private fun CategoryRow(
     }
 }
 
+/** The palette as round buttons; the chosen one has a ring. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AddCategory(groups: List<CategoryAdminNode>, act: (suspend () -> Unit) -> Unit, vm: AppViewModel) {
+private fun ColorChoice(palette: List<String>, chosen: String?, onPick: (String) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        palette.forEach { hex ->
+            val on = hex.equals(chosen, ignoreCase = true)
+            Box(
+                Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = "Use this colour") { onPick(hex) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(if (on) 36.dp else 30.dp).background(parseColor(hex), androidx.compose.foundation.shape.CircleShape))
+                if (on) Box(Modifier.size(42.dp).border(2.dp, Tokens.Text, androidx.compose.foundation.shape.CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddCategory(palette: List<String>, act: (suspend () -> Unit) -> Unit, vm: AppViewModel) {
     var name by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf("expense") }
-    var parent by remember { mutableStateOf<CategoryAdminNode?>(null) }
+    var color by remember { mutableStateOf<String?>(null) }  // null: the server picks the next free colour
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionTitle("Add a category")
             Labeled("Name") { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) }
-            SelectField(
-                "Main category", parent?.let { "${Format.capFirst(it.name)} (${it.direction})" } ?: "None (this is a main category)",
-                listOf<Pair<CategoryAdminNode?, String>>(null to "None (this is a main category)") + groups.map { it to "${Format.capFirst(it.name)} (${it.direction})" },
-            ) { parent = it }
-            if (parent == null) DirectionSwitch(direction) { direction = it }
+            DirectionSwitch(direction) { direction = it }
+            Text("Colour (optional)", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Tokens.Text)
+            ColorChoice(palette, color) { color = it }
             AppButton(
                 "Add",
-                {
-                    val chosen = parent
-                    act { vm.call { createCategory(name, chosen?.direction ?: direction, chosen?.id) }; name = ""; parent = null }
-                },
+                { act { vm.call { createCategory(name, direction, color) }; name = ""; color = null } },
                 Modifier.fillMaxWidth(), enabled = name.isNotBlank(),
             )
         }

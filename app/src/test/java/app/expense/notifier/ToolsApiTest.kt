@@ -5,6 +5,7 @@ import app.expense.notifier.api.ColumnMapping
 import app.expense.notifier.api.ImportView
 import app.expense.notifier.api.categoryTree
 import app.expense.notifier.api.devices
+import app.expense.notifier.api.entryDetail
 import app.expense.notifier.api.importView
 import app.expense.notifier.api.inbox
 import app.expense.notifier.api.receipt
@@ -38,18 +39,38 @@ class ToolsApiTest {
     private fun json(text: String) = Reply(200, text.toByteArray())
 
     @Test
-    fun categoryTreeKeepsDirectionCountsAndHidden() {
+    fun categoryTreeKeepsDirectionCountsColoursAndHidden() {
         val api = client {
             json(
-                """{"groups":[{"id":1,"name":"food","direction":"expense","hidden":false,"count":2,
-                   "children":[{"id":2,"name":"groceries","hidden":true,"count":1,"children":null}]}]}""".replace("\"children\":null", "\"children\":[]"),
+                """{"palette":["#0072B2","#D55E00"],"groups":[
+                   {"id":1,"name":"food","direction":"expense","hidden":false,"count":2,"color":"#0072B2","children":[]},
+                   {"id":2,"name":"rent","direction":"expense","hidden":true,"count":1,"color":"#D55E00","children":[]}]}""",
             )
         }
-        val tree = api.categoryTree()
-        assertEquals("food", tree[0].name)
-        assertEquals("expense", tree[0].children[0].direction)
-        assertTrue(tree[0].children[0].hidden)
-        assertEquals(1, tree[0].children[0].count)
+        val data = api.categoryTree()
+        assertEquals(listOf("#0072B2", "#D55E00"), data.palette)
+        assertEquals("food", data.groups[0].name)
+        assertEquals("#0072B2", data.groups[0].color)
+        assertEquals("expense", data.groups[1].direction)
+        assertTrue(data.groups[1].hidden)
+        assertEquals(1, data.groups[1].count)
+    }
+
+    @Test
+    fun entryDetailListsItsSourcesAndReference() {
+        val api = client {
+            json(
+                """{"id":"e1","direction":"expense","amount_minor":24931,"occurred_on":"2026-11-09","counterparty":"Shop","category":"food",
+                   "category_suggested":false,"note":null,"status":"pending_review","source":null,"possible_duplicate":false,"offset":false,
+                   "category_color":"#0072B2","ref":"016313162849APM04134","time":"16:28",
+                   "sources":[{"label":"KBank Live (LINE)","kind":"created","at":"2026-11-09T09:30:00+00:00"},{"label":"Slip photo","kind":"matched","at":null}]}""",
+            )
+        }
+        val d = api.entryDetail("e1")
+        assertEquals("#0072B2", d.entry.categoryColor)
+        assertEquals("016313162849APM04134", d.ref)
+        assertEquals(listOf("KBank Live (LINE)", "Slip photo"), d.sources.map { it.label })
+        assertNull(d.sources[1].at)
     }
 
     @Test

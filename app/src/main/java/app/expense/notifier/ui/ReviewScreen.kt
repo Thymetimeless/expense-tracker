@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.expense.notifier.api.ApiException
 import app.expense.notifier.api.ReviewItem
+import app.expense.notifier.api.Similar
 import app.expense.notifier.api.confirm
 import app.expense.notifier.api.confirmAll
 import app.expense.notifier.api.merge
@@ -48,6 +50,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
     var rejecting by remember { mutableStateOf<ReviewItem?>(null) }
     var askAll by remember { mutableStateOf(0) }
     var askSkipped by remember { mutableStateOf(0) }
+    var merging by remember { mutableStateOf<Pair<ReviewItem, Similar>?>(null) }
     val today = remember { Format.today() }
 
     fun act(block: suspend () -> Unit) = scope.launch {
@@ -80,31 +83,46 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(40.dp).background(Tokens.Soft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                Text(Format.initial(e.counterparty ?: Format.sourceName(item.srcDomain)), color = Tokens.Muted, fontWeight = FontWeight.SemiBold)
+                                Text(Format.initial(e.counterparty), color = Tokens.Muted, fontWeight = FontWeight.SemiBold)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 // The amount sits beside the name so the lines below get the full width (a 28-character reference fits).
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(e.counterparty ?: Format.sourceName(item.srcDomain) ?: "(no payee)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                                    Text(e.counterparty ?: "(no payee)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
                                     Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
                                 }
-                                val line = listOfNotNull(Format.shortDay(e.occurredOn, today), item.srcSubject?.takeIf { it != Format.sourceName(item.srcDomain) }).joinToString(" · ")
-                                Text(line, fontSize = 14.sp, color = Tokens.Muted)
-                                item.txnRef?.let { Text("Ref $it", fontSize = 12.sp, color = Tokens.Muted) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(Format.shortDay(e.occurredOn, today), fontSize = 14.sp, color = Tokens.Muted)
+                                    e.category?.let {
+                                        ColorDot(e.categoryColor, 10.dp)
+                                        Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
+                                    }
+                                }
                                 if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
-                                e.category?.let { Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted) }
-                                e.source?.let { Row { Badge(it, Tokens.AccentSoft, Tokens.Accent) } }
                             }
                         }
                         if (item.similar.isNotEmpty()) {
                             Surface(shape = RoundedCornerShape(12.dp), color = Tokens.WarnSoft) {
-                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Looks similar to an existing entry. Is it the same payment?", color = Tokens.Warn, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Might be the same payment as:", color = Tokens.Warn, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                                     item.similar.forEach { s ->
-                                        AppButton(
-                                            "Same as ${s.occurredOn}" + (s.counterparty?.let { " · $it" } ?: "") + (s.txnRef?.let { " · ref $it" } ?: ""),
-                                            { act { vm.call { merge(e.id, s.id) } } }, Modifier.fillMaxWidth(), kind = Kind.Outline, small = true,
-                                        )
+                                        Surface(shape = RoundedCornerShape(10.dp), color = Tokens.Card) {
+                                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(s.counterparty ?: "(no payee)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                                                    Text(Format.signed(s.direction, s.amountMinor), fontWeight = FontWeight.SemiBold, color = if (s.direction == "income") Tokens.In else Tokens.Out)
+                                                }
+                                                Text(
+                                                    listOfNotNull(Format.shortDay(s.occurredOn, today), s.time).joinToString(" ") + " · " + if (s.confirmed) "confirmed" else "waiting for review",
+                                                    fontSize = 14.sp, color = Tokens.Muted,
+                                                )
+                                                if (s.sources.isNotEmpty()) Text("From: " + s.sources.joinToString(", "), fontSize = 14.sp, color = Tokens.Muted)
+                                                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    AppButton("View", { onEdit(s.id) }, Modifier.weight(1f), kind = Kind.Outline, small = true)
+                                                    AppButton("Same payment", { merging = item to s }, Modifier.weight(1f), kind = Kind.Outline, small = true)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -143,11 +161,28 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
 
     if (askAll > 0) ConfirmAllDialog(askAll, onYes = { askAll = 0; act { vm.call { confirmAll() } } }, onNo = { askAll = 0 }, skipped = askSkipped)
 
+    merging?.let { (item, other) ->
+        val mine = item.entry.counterparty ?: "(no payee)"
+        AlertDialog(
+            onDismissRequest = { merging = null },
+            title = { Text("Same payment?") },
+            text = {
+                Text(
+                    "\"$mine\" ${Format.signed(item.entry.direction, item.entry.amountMinor)} will be removed from Review. " +
+                        "The other entry, \"${other.counterparty ?: "(no payee)"}\" ${Format.signed(other.direction, other.amountMinor)}, " +
+                        "keeps its details and also counts this source.",
+                )
+            },
+            confirmButton = { Button(onClick = { merging = null; act { vm.call { merge(item.entry.id, other.id) } } }) { Text("Yes, same payment") } },
+            dismissButton = { TextButton(onClick = { merging = null }) { Text("Cancel") } },
+        )
+    }
+
     rejecting?.let { item ->
         AlertDialog(
             onDismissRequest = { rejecting = null },
             title = { Text("Reject this entry?") },
-            text = { Text((item.entry.counterparty ?: Format.sourceName(item.srcDomain) ?: "(no payee)") + " · " + Format.signed(item.entry.direction, item.entry.amountMinor)) },
+            text = { Text((item.entry.counterparty ?: "(no payee)") + " · " + Format.signed(item.entry.direction, item.entry.amountMinor)) },
             confirmButton = { TextButton(onClick = { rejecting = null; act { vm.call { reject(item.entry.id) } } }) { Text("Reject", color = Tokens.Out) } },
             dismissButton = { TextButton(onClick = { rejecting = null }) { Text("Cancel") } },
         )

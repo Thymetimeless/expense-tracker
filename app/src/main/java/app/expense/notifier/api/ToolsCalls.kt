@@ -9,10 +9,14 @@ private fun seg(id: String) = URLEncoder.encode(id, "UTF-8")
 
 // ---- categories ---------------------------------------------------------------------------------
 
-fun ApiClient.categoryTree(): List<CategoryAdminNode> = get("/api/categories/tree").list("groups").map { CategoryAdminNode.parse(it) }
+fun ApiClient.categoryTree(): CategoryAdmin {
+    val o = get("/api/categories/tree")
+    val palette = o.getJSONArray("palette").let { a -> List(a.length()) { a.getString(it) } }
+    return CategoryAdmin(palette, o.list("groups").map { CategoryAdminNode.parse(it) })
+}
 
-fun ApiClient.createCategory(name: String, direction: String, parentId: Long?) {
-    post("/api/categories", JSONObject().put("name", name).put("direction", direction).put("parent_id", parentId ?: JSONObject.NULL))
+fun ApiClient.createCategory(name: String, direction: String, color: String?) {
+    post("/api/categories", JSONObject().put("name", name).put("direction", direction).put("color", color ?: ""))
 }
 
 fun ApiClient.renameCategory(id: Long, name: String) {
@@ -23,8 +27,8 @@ fun ApiClient.hideCategory(id: Long, hidden: Boolean) {
     post("/api/categories/$id/hide", JSONObject().put("hidden", hidden))
 }
 
-fun ApiClient.moveCategory(id: Long, parentId: Long?) {
-    post("/api/categories/$id/move", JSONObject().put("parent_id", parentId ?: JSONObject.NULL))
+fun ApiClient.setCategoryColor(id: Long, color: String) {
+    post("/api/categories/$id/color", JSONObject().put("color", color))
 }
 
 fun ApiClient.deleteCategory(id: Long) {
