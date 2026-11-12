@@ -103,6 +103,17 @@ def card_hold_hours() -> float:
     return float(os.environ.get("EXPENSE_CARD_HOLD_HOURS", "12"))
 
 
+def notify_aliases() -> dict[str, str]:
+    """EXPENSE_NOTIFY_ALIASES = "test.app.package=real.app.package", comma separated. For testing only (the demo
+    server): notifications of the first package are handled as if the second app had sent them. Empty by default."""
+    found = {}
+    for pair in os.environ.get("EXPENSE_NOTIFY_ALIASES", "").split(","):
+        fake, _, real = pair.strip().partition("=")
+        if fake.strip() and real.strip():
+            found[fake.strip()] = real.strip()
+    return found
+
+
 def kbank_accounts() -> dict[str, str]:
     """EXPENSE_KBANK_ACCOUNTS = your full account numbers, comma separated (set it in .env, never in the repo).
 

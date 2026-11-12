@@ -1137,6 +1137,8 @@ def create_app(
             # The LINE poller (scripts/poll_line.py) is not an Android app, so it needs no allow-list entry.
             if clean["package"] != kbank.LINE_PACKAGE and not notify.is_allowed(conn, user["id"], clean["package"]):
                 return JSONResponse({"status": "ignored", "reason": "app is not on the allow-list"})
+            # Testing only: a stand-in app (EXPENSE_NOTIFY_ALIASES) is read as the real one, after its own allow check.
+            clean["package"] = config.notify_aliases().get(clean["package"], clean["package"])
             # The bank's own texts are read locally, so they work even while the reader is switched off.
             bank_text = kbank.parse(clean["package"], clean["title"], clean["text"]) is not None
             disabled = None if bank_text else disabled_reason(user)

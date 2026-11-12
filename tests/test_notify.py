@@ -312,3 +312,19 @@ def test_the_picker_script_is_there_for_the_app_only_to_use(phone):
 
 def test_the_token_table_is_gone(db_file):
     assert not rows(db_file, "SELECT name FROM sqlite_master WHERE name = 'device_tokens'")
+
+
+def test_a_stand_in_app_is_read_as_k_plus_when_aliased(phone, db_file, monkeypatch):
+    client, fake = phone
+    allow(db_file, package="app.test.stand_in")
+    body = {
+        "package": "app.test.stand_in", "title": "Transfer/Withdrawal",
+        "text": "Account No. xxx-x-x1234-x Amount 1.23 Baht Date 12 Nov 26 9:05 PM",
+        "posted_at": "2026-11-12T14:05:00Z", "key": "alias-1",
+    }  # fmt: skip
+    monkeypatch.setenv("EXPENSE_NOTIFY_ALIASES", "app.test.stand_in=com.kasikorn.retail.mbanking.wap")
+    assert send(client, body).status_code == 202
+    found = rows(db_file, "SELECT amount_minor, direction, occurred_time FROM entries")
+    assert [tuple(r) for r in found] == [(123, "expense", "21:05")]
+    assert rows(db_file, "SELECT sender_domain FROM source_items")[0][0] == "com.kasikorn.retail.mbanking.wap"
+    assert fake.texts == []  # read by the local K PLUS parser, not by the reader
