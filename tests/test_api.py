@@ -323,3 +323,15 @@ def test_within_a_day_the_later_time_comes_first_whatever_the_arrival_order(clie
     assert names == ["Evening", "Noon", "Morning", "NoTime"]
     assert [p["entry"]["counterparty"] for p in client.get("/api/review").json()["pending"]] == names
     assert [r["counterparty"] for r in client.get("/api/home").json()["recent"]] == names
+
+
+def test_the_owner_can_set_how_an_entry_was_paid(client):
+    headers = sign_in(client)
+    assert client.post("/api/entries", json=entry(payment="cash"), headers=headers).status_code == 200
+    assert client.post("/api/entries", json=entry(payment="bitcoin"), headers=headers).status_code == 400
+    row = client.get("/api/entries").json()["days"][0]["rows"][0]
+    assert row["payment"] == "cash"
+    changed = client.put(f"/api/entries/{row['id']}", json=entry(payment="qr"), headers=headers).json()
+    assert changed["payment"] == "qr"
+    cleared = client.put(f"/api/entries/{row['id']}", json=entry(payment=""), headers=headers).json()
+    assert cleared["payment"] is None

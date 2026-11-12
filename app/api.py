@@ -32,6 +32,7 @@ class EntryBody(BaseModel):
     counterparty: str = ""
     category: str = ""
     note: str = ""
+    payment: str = ""  # card, cash, qr, transfer or empty
 
 
 class ModeBody(BaseModel):
@@ -131,6 +132,7 @@ def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
         "card_wait_until": card_wait_until(row),
         "time": row["occurred_time"] if "occurred_time" in keys else None,
         "card_check": row["card_check"] if "card_check" in keys else None,
+        "payment": row["payment"] if "payment" in keys else None,
         "id": row["id"],
         "direction": row["direction"],
         "amount_minor": row["amount_minor"],
@@ -178,6 +180,7 @@ def make_router(get_db, ctx) -> APIRouter:
             "counterparty": body.counterparty.strip(),
             "category": body.category.strip(),
             "note": body.note.strip(),
+            "payment": body.payment.strip(),
         }
 
     # ---- session ---------------------------------------------------------------------------

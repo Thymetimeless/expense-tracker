@@ -19,6 +19,9 @@ def now_iso() -> str:
 NOT_OFFSET = "(offset_with IS NULL OR offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected'))"
 
 
+PAYMENTS = ("card", "cash", "qr", "transfer")
+
+
 def add_entry(
     conn: sqlite3.Connection,
     user_id: int,
@@ -37,6 +40,7 @@ def add_entry(
     dedupe_flag: str = "none",
     import_batch_id: str | None = None,
     category_source: str | None = None,
+    payment: str | None = None,
 ) -> str:
     """Insert one entry and return its id. The caller commits."""
     entry_id = uuid.uuid4().hex
@@ -46,8 +50,8 @@ def add_entry(
         "INSERT INTO entries (id, user_id, direction, amount_minor, occurred_on, "
         "occurred_on_estimated, counterparty, category, category_id, note, status, txn_ref, "
         "txn_ref_raw, dedupe_flag, receipt_upload_id, source_item_id, import_batch_id, "
-        "created_at, updated_at, category_source) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "created_at, updated_at, category_source, payment) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             entry_id,
             user_id,
@@ -69,6 +73,7 @@ def add_entry(
             now,
             now,
             category_source if category else None,
+            payment if payment in PAYMENTS else None,
         ),
     )
     return entry_id

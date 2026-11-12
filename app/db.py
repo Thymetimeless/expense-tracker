@@ -438,6 +438,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     "ALTER TABLE users ADD COLUMN tracking TEXT NOT NULL DEFAULT 'both' CHECK (tracking IN ('both', 'expense'));",
     # An entry with a slip photo is a transfer, never a card payment: fix the entries already labelled the other way.
     _migration_slip_means_transfer,
+    # How an entry was paid, when a receipt prints it or the owner picks it: card, cash, qr (scan to pay) or transfer.
+    "ALTER TABLE entries ADD COLUMN payment TEXT CHECK (payment IN ('card', 'cash', 'qr', 'transfer'));",
 ]
 
 

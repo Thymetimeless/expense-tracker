@@ -382,3 +382,22 @@ def test_a_long_route_description_survives_the_cleaning():
     found = extract.validate_extraction({"is_financial_record": True, "direction": "expense", "occurred_on": "2026-11-09", "amount": "26.00",
                                          "counterparty": "Grab", "description": route, "needs_review": False, "reason": "x"}, d(2026, 11, 13))  # fmt: skip
     assert found.description == route
+
+
+def test_the_payment_printed_on_a_receipt_is_kept_and_joins_a_bank_entry(conn):
+    line(conn, amount="-26.00", balance="1,234.00")
+    route = "Saver Bike: Home to School"
+    assert mail_in(conn, "Grab <receipts@grab.com>", {"amount": "26.00", "occurred_time": "20:45", "counterparty": "Grab",
+                                                      "description": route, "payment": "cash"}) == "matched"  # fmt: skip
+    (row,) = entries_of(conn)
+    assert (row["payment"], row["note"]) == ("cash", route)
+
+
+def test_a_receipt_alone_keeps_its_payment_and_unknown_values_are_dropped(conn):
+    assert mail_in(conn, "Grab <receipts@grab.com>", {"amount": "27.00", "counterparty": "Grab", "payment": "card"}) == "created"
+    assert [r["payment"] for r in entries_of(conn)] == ["card"]
+    from app import extract
+
+    odd = extract.validate_extraction({"is_financial_record": True, "direction": "expense", "occurred_on": "2026-12-14", "amount": "1.00",
+                                       "payment": "bitcoin", "needs_review": False, "reason": "x"}, TODAY)  # fmt: skip
+    assert odd.payment is None

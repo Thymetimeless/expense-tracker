@@ -125,7 +125,10 @@ def validate_entry_form(values: dict[str, str]) -> tuple[dict | None, str | None
         return None, f"Payee and category must be at most {MAX_TEXT} characters."
     if len(values["note"]) > MAX_NOTE:
         return None, f"Note must be at most {MAX_NOTE} characters."
-    return {"direction": direction, "minor": minor, "when": when}, None
+    payment = values.get("payment") or None
+    if payment is not None and payment not in entries.PAYMENTS:
+        return None, "Choose card, cash, QR payment or transfer."
+    return {"direction": direction, "minor": minor, "when": when, "payment": payment}, None
 
 
 def insert_entry(
@@ -153,6 +156,7 @@ def insert_entry(
         note=values["note"],
         txn_ref_raw=txn_ref_raw,
         receipt_upload_id=receipt_upload_id,
+        payment=clean.get("payment"),
     )
     conn.commit()
     return bool(same)
@@ -351,7 +355,7 @@ def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sql
     conn.execute(
         "UPDATE entries SET direction = ?, amount_minor = ?, occurred_on = ?, "
         "occurred_on_estimated = CASE WHEN ? THEN 0 ELSE occurred_on_estimated END, "
-        "counterparty = ?, category = ?, category_id = ?, note = ?, updated_at = ? WHERE id = ?",
+        "counterparty = ?, category = ?, category_id = ?, note = ?, payment = ?, updated_at = ? WHERE id = ?",
         (
             clean["direction"],
             clean["minor"],
@@ -361,6 +365,7 @@ def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sql
             category_name,
             category_id,
             values["note"] or None,
+            clean.get("payment"),
             _now_iso(),
             entry_id,
         ),

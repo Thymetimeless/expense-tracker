@@ -220,6 +220,7 @@ def _settle(
         category=category,
         category_source=category_source,
         note=found.description,
+        payment=found.payment,
         status="pending_review",
         txn_ref_raw=found.transaction_ref,
         occurred_on_estimated=estimated,

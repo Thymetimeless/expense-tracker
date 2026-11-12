@@ -43,6 +43,7 @@ Rules:
 - transaction_ref = the bank or merchant reference number of this one transaction. Null if none.
 - counterparty = the shop or brand name as people say it, short (for example "Grab", "7-Eleven", "Shopee"). Not the legal company name, and never the product or service. Null if unclear.
 - description = what was bought, at most 80 characters (for example "Saver Bike ride", "2 coffees"). Null if unclear. For a ride (Grab, Bolt, a taxi) write "<ride type>: <pick-up place> to <drop-off place>" with the two place names exactly as the receipt prints them (at most 200 characters in that case); leave the route out when the receipt does not print it.
+- payment = how the document says it was paid, exactly as printed: "card" when it shows a card (a card brand or the last digits of a card, for example "Paid by 1234"), "cash" for cash, "qr" for a QR / PromptPay / scan-to-pay payment, "transfer" for a bank transfer. Null when the document does not say.
 - Never output a full card number, account number, national ID or phone number.
 - is_financial_record = false for anything that is not a completed payment or receipt.
 - needs_review = true whenever any value is uncertain.
@@ -59,6 +60,7 @@ RECEIPT_SCHEMA = {
         "amount": {"type": ["string", "null"]},
         "counterparty": {"type": ["string", "null"]},
         "description": {"type": ["string", "null"]},
+        "payment": {"type": ["string", "null"]},
         "transaction_ref": {"type": ["string", "null"]},
         "needs_review": {"type": "boolean"},
         "reason": {"type": "string"},
@@ -94,6 +96,7 @@ class Extraction:
     needs_review: bool
     reason: str
     description: str | None = None  # what was bought; stored as the entry's note
+    payment: str | None = None  # card, cash, qr or transfer when the document prints how it was paid
     occurred_time: str | None = None  # "HH:MM" printed on the document; lets bank sources find each other
 
     def warnings(self) -> list[str]:
@@ -165,6 +168,7 @@ def validate_extraction(obj, today: date) -> Extraction:
         amount_minor=amount_minor,
         counterparty=_clean_text(obj.get("counterparty"), 200),
         description=_clean_text(obj.get("description"), 200),
+        payment=obj.get("payment") if obj.get("payment") in ("card", "cash", "qr", "transfer") else None,
         occurred_time=occurred_time,
         transaction_ref=_clean_text(obj.get("transaction_ref"), 64),
         needs_review=needs_review,
