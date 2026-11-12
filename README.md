@@ -41,7 +41,12 @@ Needs JDK 17 and the Android SDK (platform 35, build-tools 35.0.0). Put the SDK 
 ./gradlew testDebugUnitTest      # JVM unit tests
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk (talks to http://10.0.2.2:8792)
 ./gradlew assembleRelease        # signed release, needs EXPENSE_NOTIFIER_SIGNING (see below)
+./gradlew :testnotify:assembleRelease  # the "Test notifier" app, see below
 ```
+
+`testnotify/` is a separate small app (`app.expense.testnotify`) that posts K PLUS-style notifications on demand, so the
+notification path can be tried without a real payment. It needs the demo server to run with
+`EXPENSE_NOTIFY_ALIASES=app.expense.testnotify=com.kasikorn.retail.mbanking.wap`; never set that on the real server.
 
 ## Install on the phone
 

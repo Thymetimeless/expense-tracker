@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "expense-notifier"
 include(":app")
+include(":testnotify")
