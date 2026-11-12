@@ -361,3 +361,24 @@ def test_the_migration_fixes_entries_that_already_have_a_slip_and_a_card_label(c
     db._migration_slip_means_transfer(conn)
     (row,) = entries_of(conn)
     assert (row["card_check"], row["note"]) == ("transfer", "Lunch")
+
+
+def test_a_receipt_description_with_the_route_is_added_after_the_card_label(conn):
+    kplus(conn, amount="89.00")
+    sweep(conn, at(20, 51) + timedelta(hours=13))
+    route = "Saver Bike ride: Home Apartment to Faculty Of Engineering"
+    assert mail_in(conn, "Grab <receipts@grab.com>", {"amount": "89.00", "occurred_time": "20:45", "counterparty": "Grab", "description": route}) == "matched"
+    (row,) = entries_of(conn)
+    assert (row["counterparty"], row["card_check"], row["note"]) == ("Grab", "card", f"Card payment - {route}")
+
+
+def test_a_long_route_description_survives_the_cleaning():
+    from datetime import date as d
+
+    from app import extract
+
+    route = "Saver Bike ride: " + "P. S. House Apartment" + " to " + "7-Eleven Booth - Faculty Of Engineering Chulalongkorn University"
+    assert len(route) > 100
+    found = extract.validate_extraction({"is_financial_record": True, "direction": "expense", "occurred_on": "2026-11-09", "amount": "26.00",
+                                         "counterparty": "Grab", "description": route, "needs_review": False, "reason": "x"}, d(2026, 11, 13))  # fmt: skip
+    assert found.description == route

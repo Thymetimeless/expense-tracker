@@ -180,8 +180,12 @@ def absorb(conn: sqlite3.Connection, row: sqlite3.Row, found, hhmm: str | None, 
     sets, values = [], []
     if not row["counterparty"] and found.counterparty:
         sets.append("counterparty = ?"), values.append(found.counterparty)
-    if not row["note"] and found.description:
-        sets.append("note = ?"), values.append(found.description)
+    if found.description:
+        note = row["note"] or ""
+        if not note:
+            sets.append("note = ?"), values.append(found.description)
+        elif note == CARD_NOTE:
+            sets.append("note = ?"), values.append(f"{CARD_NOTE} - {found.description}")
     ref = normalize_txn_ref(found.transaction_ref)
     if ref and not row["txn_ref"]:
         sets += ["txn_ref = ?", "txn_ref_raw = ?"]

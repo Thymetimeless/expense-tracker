@@ -42,7 +42,7 @@ Rules:
 - direction = "expense" if money left the owner's pocket (a purchase, a transfer sent), "income" if money came in. Null if the document does not show which.
 - transaction_ref = the bank or merchant reference number of this one transaction. Null if none.
 - counterparty = the shop or brand name as people say it, short (for example "Grab", "7-Eleven", "Shopee"). Not the legal company name, and never the product or service. Null if unclear.
-- description = what was bought, at most 80 characters (for example "Saver Bike ride", "2 coffees"). Null if unclear.
+- description = what was bought, at most 80 characters (for example "Saver Bike ride", "2 coffees"). Null if unclear. For a ride (Grab, Bolt, a taxi) write "<ride type>: <pick-up place> to <drop-off place>" with the two place names exactly as the receipt prints them (at most 200 characters in that case); leave the route out when the receipt does not print it.
 - Never output a full card number, account number, national ID or phone number.
 - is_financial_record = false for anything that is not a completed payment or receipt.
 - needs_review = true whenever any value is uncertain.
@@ -164,7 +164,7 @@ def validate_extraction(obj, today: date) -> Extraction:
         occurred_on=occurred_on,
         amount_minor=amount_minor,
         counterparty=_clean_text(obj.get("counterparty"), 200),
-        description=_clean_text(obj.get("description"), 100),
+        description=_clean_text(obj.get("description"), 200),
         occurred_time=occurred_time,
         transaction_ref=_clean_text(obj.get("transaction_ref"), 64),
         needs_review=needs_review,
