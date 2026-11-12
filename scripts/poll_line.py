@@ -21,6 +21,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -94,6 +96,18 @@ def heartbeat(opener: urllib.request.OpenerDirector, base: str) -> None:
     opener.open(request, timeout=30).read()
 
 
+def heartbeat_with_retry(opener: urllib.request.OpenerDirector, base: str, tries: int = 4, wait: float = 5.0) -> None:
+    """Right after a batch the server is still saving the messages in the background, and on a slow disk the heartbeat's
+    own write can lose the race for the database ("database is locked", HTTP 500). The messages are already in, so wait."""
+    for attempt in range(tries):
+        try:
+            return heartbeat(opener, base)
+        except urllib.error.HTTPError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait)
+
+
 def main() -> int:
     try:
         base = os.environ["EXPENSE_URL"].rstrip("/")
@@ -107,7 +121,7 @@ def main() -> int:
         bodies, warnings = payloads(read_room(cli, room, count))
         opener = sign_in(base, user, password)
         counts = Counter(post(opener, base, body) for body in bodies)
-        heartbeat(opener, base)
+        heartbeat_with_retry(opener, base)
     except Exception as exc:  # a failed run is retried by the next trigger
         print(f"poll_line failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

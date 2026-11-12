@@ -10,6 +10,7 @@ After=network.target
 ExecStart=%h/chrome/chrome-linux64/chrome --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port=9224 \
   --user-data-dir=%h/line-profile --load-extension=%h/line-ext about:blank
+ExecStartPost=/bin/bash -c "sleep 8; curl -s -X PUT 'http://127.0.0.1:9224/json/new?chrome-extension://ophjlpahpchlmihnnnihgmmeilfjmjjc/index.html' > /dev/null"
 Restart=on-failure
 RestartSec=10
 MemoryMax=900M

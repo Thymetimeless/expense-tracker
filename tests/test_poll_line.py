@@ -40,3 +40,27 @@ def test_a_loopback_poller_sends_the_secure_session_cookie_over_http():
 
     assert sends("http://127.0.0.1:8780", "127.0.0.1")
     assert not sends("http://192.168.1.10:8780", "192.168.1.10")  # any other plain-http address still does not get the cookie
+
+
+def test_the_heartbeat_is_retried_when_the_server_is_busy(monkeypatch):
+    import urllib.error
+
+    from scripts import poll_line
+
+    calls = []
+
+    def flaky(opener, base):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(base, 500, "busy", {}, None)
+
+    monkeypatch.setattr(poll_line, "heartbeat", flaky)
+    poll_line.heartbeat_with_retry(None, "http://x", tries=4, wait=0)
+    assert len(calls) == 3
+    calls.clear()
+    monkeypatch.setattr(poll_line, "heartbeat", lambda o, b: (calls.append(1), (_ for _ in ()).throw(urllib.error.HTTPError(b, 500, "busy", {}, None))))
+    try:
+        poll_line.heartbeat_with_retry(None, "http://x", tries=2, wait=0)
+        raise AssertionError("should raise after the last try")
+    except urllib.error.HTTPError:
+        assert len(calls) == 2
