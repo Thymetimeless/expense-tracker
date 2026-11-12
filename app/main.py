@@ -447,7 +447,7 @@ def review_items(conn: sqlite3.Connection, user_id: int):
         if row["dedupe_flag"] == "possible_duplicate":
             when = date.fromisoformat(row["occurred_on"])
             similar_rows = conn.execute(
-                "SELECT id, occurred_on, occurred_on_estimated, occurred_time, counterparty, amount_minor, direction, status, txn_ref_raw "
+                "SELECT id, occurred_on, occurred_on_estimated, occurred_time, card_check, counterparty, amount_minor, direction, status, txn_ref_raw "
                 "FROM entries "
                 "WHERE user_id = ? AND id != ? AND direction = ? AND amount_minor = ? "
                 "AND status != 'rejected' AND occurred_on BETWEEN ? AND ?",

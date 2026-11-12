@@ -13,7 +13,7 @@
   <li class="stacked{% if not r.active %} paused{% endif %}">
     <div class="row">
       <div class="main">
-        <span class="who">{{ r.counterparty or r.category or '(no payee)' }}</span>
+        <span class="who">{{ r.counterparty or r.category or 'Unknown payee' }}</span>
         <span class="meta">{{ r.frequency }} from {{ r.start_date }}{% if r.end_date %} to {{ r.end_date }}{% endif %}{% if r.category %} &middot; {{ r.category }}{% endif %}</span>
         <span class="meta">{% if not r.active %}Paused{% elif r.next %}Next: {{ r.next }}{% else %}Finished{% endif %}{% if r.auto_confirm %} &middot; confirms itself{% endif %}</span>
       </div>

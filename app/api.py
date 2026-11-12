@@ -125,6 +125,8 @@ def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
     keys = row.keys()
     return {
         "card_wait_until": card_wait_until(row),
+        "time": row["occurred_time"] if "occurred_time" in keys else None,
+        "card_check": row["card_check"] if "card_check" in keys else None,
         "id": row["id"],
         "direction": row["direction"],
         "amount_minor": row["amount_minor"],

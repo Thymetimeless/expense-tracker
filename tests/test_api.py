@@ -238,3 +238,16 @@ def test_an_entry_waiting_for_the_bank_mail_says_until_when(client, db_file, mon
     got = client.get(f"/api/entries/{waiting}").json()["card_wait_until"]
     assert got.endswith("+07:00") and got[11:16] == "02:36"  # 14:36 plus the 12-hour hold, next day
     assert client.get(f"/api/entries/{done}").json()["card_wait_until"] is None
+
+
+def test_entries_carry_their_exact_time_and_card_check(client, db_file):
+    from app import entries
+
+    sign_in(client)
+    conn = db.connect(db_file)
+    entry_id = entries.add_entry(conn, 1, direction="expense", amount_minor=2600, occurred_on=config.today(), status="pending_review")
+    conn.execute("UPDATE entries SET occurred_time = '12:20', card_check = 'card' WHERE id = ?", (entry_id,))
+    conn.commit()
+    conn.close()
+    row = client.get("/api/review").json()["pending"][0]["entry"]
+    assert (row["time"], row["card_check"]) == ("12:20", "card")

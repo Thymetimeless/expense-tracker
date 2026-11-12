@@ -17,7 +17,7 @@
   <div class="row" style="border: 0; padding-top: 0;">
     <span class="avatar" aria-hidden="true">{{ (e.counterparty or e.src_domain)|initial }}</span>
     <span class="main">
-      <span class="who">{{ e.counterparty or e.src_domain or '(no payee)' }}</span>
+      <span class="who">{{ e.counterparty or e.src_domain or 'Unknown payee' }}</span>
       <span class="meta">{{ e.occurred_on|short_day }}{% if e.occurred_on_estimated %} (date estimated){% endif %}{% if e.src_subject %} &middot; {{ e.src_subject }}{% endif %}{% if e.txn_ref_raw %} &middot; ref {{ e.txn_ref_raw }}{% endif %}</span>
       {% if e.note %}<span class="meta">{{ e.note }}</span>{% endif %}
       {% if e.category %}<span class="meta">{{ e.category|cap }}{% if e.category_source %} <span class="badge src">Suggested</span>{% endif %}</span>{% endif %}
@@ -31,7 +31,7 @@
     <p>Might be the same payment as:</p>
     {% for s in item.similar %}
     <div style="margin: 8px 0;">
-      <strong>{{ s.counterparty or '(no payee)' }}</strong> &middot; {{ '-' if s.direction == 'expense' else '+' }}{{ s.amount_minor|money }}
+      <strong>{{ s.counterparty or 'Unknown payee' }}</strong> &middot; {{ '-' if s.direction == 'expense' else '+' }}{{ s.amount_minor|money }}
       &middot; {{ s.occurred_on }}{% if s.occurred_time %} {{ s.occurred_time }}{% endif %}
       &middot; {{ 'confirmed' if s.status == 'confirmed' else 'waiting for review' }}
       <br><span class="meta">From: {{ s.sources|join(', ') }}</span>
