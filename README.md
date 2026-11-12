@@ -47,6 +47,8 @@ Needs JDK 17 and the Android SDK (platform 35, build-tools 35.0.0). Put the SDK 
 `testnotify/` is a separate small app (`app.expense.testnotify`) that posts K PLUS-style notifications on demand, so the
 notification path can be tried without a real payment. It needs the demo server to run with
 `EXPENSE_NOTIFY_ALIASES=app.expense.testnotify=com.kasikorn.retail.mbanking.wap`; never set that on the real server.
+`testtruemoney/` (`app.expense.testtruemoney`, `./gradlew :testtruemoney:assembleRelease`) does the same for TrueMoney payment
+notifications; add `,app.expense.testtruemoney=th.co.truemoney.wallet` to that setting.
 
 ## Install on the phone
 
