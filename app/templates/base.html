@@ -44,7 +44,8 @@
     <a class="nav" href="/import" {% if path.startswith('/import') %}aria-current="page"{% endif %}>{{ icon('import') }}Import</a>
     <a class="nav" href="/recurring" {% if path.startswith('/recurring') %}aria-current="page"{% endif %}>{{ icon('recurring') }}Recurring</a>
     <a class="nav" href="/categories" {% if path.startswith('/categories') %}aria-current="page"{% endif %}>{{ icon('categories') }}Categories</a>
-    <a class="nav" href="/devices" {% if path.startswith('/devices') %}aria-current="page"{% endif %}>{{ icon('phone') }}Phone sync</a>
+    <a class="nav" href="/status" {% if path.startswith('/status') %}aria-current="page"{% endif %}>{{ icon('review') }}Status</a>
+    <a class="nav" href="/devices" {% if path.startswith('/devices') or path.startswith('/status') %}aria-current="page"{% endif %}>{{ icon('phone') }}Phone sync</a>
     <div class="grow"></div>
     <form method="post" action="/logout" class="user">
       <input type="hidden" name="csrf" value="{{ csrf }}">

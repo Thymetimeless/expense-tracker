@@ -76,6 +76,16 @@ def post(opener: urllib.request.OpenerDirector, base: str, body: dict) -> str:
         return json.load(response).get("status", "?")
 
 
+def heartbeat(opener: urllib.request.OpenerDirector, base: str) -> None:
+    """Tell the tracker this run worked, so its Status page can tell a quiet day from a poller that stopped."""
+    token = json.load(opener.open(base + "/api/me", timeout=30))["csrf"]
+    request = urllib.request.Request(
+        base + "/api/heartbeat", data=json.dumps({"source": "line"}).encode(),
+        headers={"Content-Type": "application/json", "X-CSRF": token},
+    )  # fmt: skip
+    opener.open(request, timeout=30).read()
+
+
 def main() -> int:
     try:
         base = os.environ["EXPENSE_URL"].rstrip("/")
@@ -89,6 +99,7 @@ def main() -> int:
         bodies, warnings = payloads(read_room(cli, room, count))
         opener = sign_in(base, user, password)
         counts = Counter(post(opener, base, body) for body in bodies)
+        heartbeat(opener, base)
     except Exception as exc:  # a failed run is retried by the next trigger
         print(f"poll_line failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

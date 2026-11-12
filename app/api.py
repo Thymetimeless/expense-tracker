@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import categories, config, db, extract, imports, notify, recurring, security, statement
+from . import categories, config, db, extract, imports, notify, recurring, security, statement, status
 
 
 class LoginBody(BaseModel):
@@ -46,6 +47,10 @@ class CategoryBody(BaseModel):
 
 class HiddenBody(BaseModel):
     hidden: bool = True
+
+
+class HeartbeatBody(BaseModel):
+    source: str = ""
 
 
 class ColorBody(BaseModel):
@@ -252,6 +257,25 @@ def make_router(get_db, ctx) -> APIRouter:
             "details": [dict(d) for d in details],
             "confirmable_count": sum(1 for p in pending if not p["entry"]["dedupe_flag"] == "possible_duplicate"),
         }
+
+    # ---- status ---------------------------------------------------------------------------------------
+
+    @router.get("/status")
+    def status_report(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
+        return ctx.status_data(conn, user)
+
+    @router.post("/status/test-reader")
+    def status_test_reader(user: sqlite3.Row = Depends(writer)):
+        return ctx.run_reader_test(user)
+
+    @router.post("/heartbeat")
+    def heartbeat(body: HeartbeatBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)):
+        """A script on the PC says "I just ran fine" (only the LINE poller so far), so the Status page can tell a quiet
+        day from a poller that stopped."""
+        if body.source != "line":
+            raise HTTPException(status_code=400, detail="Unknown source.")
+        db.set_setting(conn, status.HEARTBEAT_LINE, datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        return {"ok": True}
 
     @router.get("/stats")
     def stats_screen(

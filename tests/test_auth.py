@@ -10,7 +10,8 @@ def test_unauthenticated_redirects_to_login(client):
 
 
 def test_healthz_is_public(client):
-    assert client.get("/healthz").json() == {"ok": True}
+    body = client.get("/healthz").json()
+    assert body["ok"] is True and set(body) == {"ok", "started_at"}  # nothing else about the server is public
 
 
 def test_docs_are_disabled(client):

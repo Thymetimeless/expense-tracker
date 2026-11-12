@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Status | Expenses{% endblock %}
+{% block content %}
+<h1>Status</h1>
+<p class="alert{% if report.worst == 'ok' %}" style="background: #d1fae5; color: #065f46;{% elif report.worst == 'fail' %}" style="background: #fee2e2; color: #991b1b;{% endif %}">
+  {% if report.worst == 'ok' %}Everything works.{% elif report.worst == 'fail' %}Something is not working.{% else %}Something needs a look.{% endif %}
+  {% if report.problems %}{{ report.problems }} item{{ '' if report.problems == 1 else 's' }} to check.{% endif %}
+</p>
+<section class="card">
+  <ul class="rows">
+    {% for c in report.checks %}
+    <li><div class="row">
+      <span class="swatch" style="background: {{ {'ok': '#047857', 'warn': '#b45309', 'fail': '#b91c1c', 'info': '#94a3b8'}[c.level] }};" aria-hidden="true"></span>
+      <span class="main"><span class="who">{{ c.name }}</span><span class="meta">{{ c.detail }}</span></span>
+      <span class="amt">{{ {'ok': 'OK', 'warn': 'Late', 'fail': 'Down', 'info': ''}[c.level] }}</span>
+    </div></li>
+    {% endfor %}
+  </ul>
+</section>
+<form method="post" action="/status/test-reader" class="stack" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Testing (about 15 seconds)...';">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit" class="btn btn-primary btn-block">Test the reader now</button>
+  <p class="hint">Sends one made-up receipt to Google through agy to check that reading works.</p>
+</form>
+<p class="hint">Checked {{ report.checked_at[:16].replace('T', ' ') }} UTC. <a href="/status">Check again</a></p>
+{% endblock %}

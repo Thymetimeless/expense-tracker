@@ -25,6 +25,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import (
     api, categories, categorize, config, db, dedupe, entries, extract, imports, ingest, kbank, notify, recurring, releases, security, statement,
     stats,
+    status,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
 
@@ -550,6 +551,8 @@ def create_app(
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path = path
+    app.state.started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    app.state.reader_test = None
     app.state.limiter = security.LoginLimiter()
     app.add_middleware(
         SessionMiddleware,
@@ -645,9 +648,10 @@ def create_app(
     # ---- public routes -------------------------------------------------------------------
 
     @app.get("/healthz")
-    def healthz(conn: sqlite3.Connection = Depends(get_db)):
+    def healthz(request: Request, conn: sqlite3.Connection = Depends(get_db)):
         conn.execute("SELECT 1").fetchone()
-        return JSONResponse({"ok": True})
+        # started_at lets a client notice that the server restarted since it last looked
+        return JSONResponse({"ok": True, "started_at": request.app.state.started_at})
 
     @app.get("/manifest.webmanifest")
     def manifest():
@@ -2034,6 +2038,35 @@ def create_app(
         request.session["flash"] = "Item discarded."
         return RedirectResponse("/review", status_code=303)
 
+    # ---- status: what works and what does not ----------------------------------------------------------
+
+    def status_data(conn: sqlite3.Connection, user: sqlite3.Row) -> dict:
+        return status.collect(
+            conn, user, started_at=app.state.started_at, db_path=path, reader_ready=extractor is not None,
+            reader_for_user=extractor is not None and user["username"].lower() in allowed_users, reader_test=app.state.reader_test,
+        )  # fmt: skip
+
+    def run_reader_test(user: sqlite3.Row) -> dict:
+        """One real call to the reader. Refused when the reader is off or not allowed for this user."""
+        reason = disabled_reason(user)
+        if reason:
+            return {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ok": False, "seconds": 0, "message": reason}
+        app.state.reader_test = status.reader_selftest(extractor, config.today())
+        return app.state.reader_test
+
+    @app.get("/status", response_class=HTMLResponse)
+    def status_page(request: Request, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(current_user)):
+        return render(request, "status.html", {"report": status_data(conn, user)})
+
+    @app.post("/status/test-reader")
+    def status_test_reader(
+        request: Request, csrf: str = Form(""), user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        result = run_reader_test(user)
+        request.session["flash"] = "Reader test " + result["message"] + "."
+        return RedirectResponse("/status", status_code=303)
+
     # JSON API for the native Android app. It shares the logic above through these helpers.
     app.include_router(
         api.make_router(
@@ -2046,6 +2079,8 @@ def create_app(
                 review_values=review_values,
                 receive_receipt=receive_receipt,
                 get_pending_source=get_pending_source,
+                status_data=status_data,
+                run_reader_test=run_reader_test,
             ),
         )
     )
