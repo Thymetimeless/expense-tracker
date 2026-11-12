@@ -198,6 +198,7 @@ def _settle(
         occurred_on=when,
         date_estimated=estimated,
         txn_ref=dedupe.normalize_txn_ref(found.transaction_ref),
+        occurred_time=hhmm,
     )
     verdict = dedupe.classify(conn, user_id, candidate)
 

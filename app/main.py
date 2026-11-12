@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import (
-    api, categories, categorize, config, db, entries, extract, imports, ingest, kbank, notify, recurring, releases, security, statement,
+    api, categories, categorize, config, db, dedupe, entries, extract, imports, ingest, kbank, notify, recurring, releases, security, statement,
     stats,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
@@ -446,7 +446,7 @@ def review_items(conn: sqlite3.Connection, user_id: int):
         if row["dedupe_flag"] == "possible_duplicate":
             when = date.fromisoformat(row["occurred_on"])
             similar_rows = conn.execute(
-                "SELECT id, occurred_on, occurred_time, counterparty, amount_minor, direction, status, txn_ref_raw "
+                "SELECT id, occurred_on, occurred_on_estimated, occurred_time, counterparty, amount_minor, direction, status, txn_ref_raw "
                 "FROM entries "
                 "WHERE user_id = ? AND id != ? AND direction = ? AND amount_minor = ? "
                 "AND status != 'rejected' AND occurred_on BETWEEN ? AND ?",
@@ -460,7 +460,12 @@ def review_items(conn: sqlite3.Connection, user_id: int):
                 ),
             ).fetchall()
             similar = [
-                {**dict(s), "sources": [x["label"] for x in entry_sources(conn, user_id, s["id"])]} for s in similar_rows
+                {**dict(s), "sources": [x["label"] for x in entry_sources(conn, user_id, s["id"])]}
+                for s in similar_rows
+                if not (  # same rule as dedupe.classify: printed times far apart are two payments
+                    not row["occurred_on_estimated"] and not s["occurred_on_estimated"]
+                    and dedupe.moments_differ(when, row["occurred_time"], s["occurred_on"], s["occurred_time"])
+                )
             ]
         pending.append({"entry": row, "similar": similar})
     details = conn.execute(

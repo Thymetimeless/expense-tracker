@@ -14,7 +14,7 @@ from datetime import date, datetime, time, timedelta
 
 from . import config
 from .config import TZ
-from .dedupe import normalize_txn_ref
+from .dedupe import LOOSE_MINUTES, normalize_txn_ref
 from .entries import now_iso
 
 KPLUS_PACKAGE = "com.kasikorn.retail.mbanking.wap"
@@ -110,7 +110,7 @@ def parse(package: str, title: str, text: str) -> KbankItem | None:
 
 CARD_NOTE = "Card payment"
 EXACT_MINUTES = 2  # two bank sources of the same minute
-LOOSE_MINUTES = 30  # a shop receipt against a bank row, or a time that had to be guessed
+# LOOSE_MINUTES (dedupe.py): a shop receipt against a bank row, or a time that had to be guessed
 
 
 def is_bank_source(kind: str) -> bool:

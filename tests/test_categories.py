@@ -118,7 +118,7 @@ def test_migration_flattens_and_colours(tmp_path):
     path = tmp_path / "old.db"
     conn = db.connect(path)
     conn.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
-    for index, script in enumerate(db.MIGRATIONS[:-1], start=1):  # everything before the flattening
+    for index, script in enumerate(db.MIGRATIONS[: db.MIGRATIONS.index(db._migration_flat_colours)], start=1):  # everything before the flattening
         script(conn) if callable(script) else conn.executescript(script)
         conn.execute("INSERT INTO schema_version (version) VALUES (?)", (index,))
     uid = db.create_user(conn, "carol", "long enough pw")
