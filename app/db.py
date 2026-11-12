@@ -166,6 +166,19 @@ def _migration_clear_same_source_flags(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE entries SET dedupe_flag = 'none' WHERE id = ?", (row["id"],))
 
 
+def _migration_slip_means_transfer(conn: sqlite3.Connection) -> None:
+    """An entry with a slip photo is a transfer, never a card payment: drop the card label from the ones that have it."""
+    conn.execute(
+        """
+    UPDATE entries SET card_check = 'transfer',
+        note = CASE WHEN note = 'Card payment' THEN NULL
+                    WHEN note LIKE 'Card payment - %' THEN substr(note, 16) ELSE note END
+    WHERE card_check IN ('waiting', 'card') AND EXISTS (
+        SELECT 1 FROM entry_sources es JOIN source_items s ON s.id = es.source_item_id
+        WHERE es.entry_id = entries.id AND s.source_type = 'photo');"""
+    )
+
+
 def _migration_photos(conn: sqlite3.Connection) -> None:
     """Slip photos from the phone: an allow-list of albums, and 'photo' as a third kind of source item.
 
@@ -423,6 +436,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     _migration_clear_same_source_flags,
     # Per-account tracking mode: "both" (income and expenses) or "expense" (income is kept but hidden everywhere).
     "ALTER TABLE users ADD COLUMN tracking TEXT NOT NULL DEFAULT 'both' CHECK (tracking IN ('both', 'expense'));",
+    # An entry with a slip photo is a transfer, never a card payment: fix the entries already labelled the other way.
+    _migration_slip_means_transfer,
 ]
 
 

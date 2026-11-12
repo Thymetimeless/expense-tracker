@@ -310,3 +310,54 @@ def test_a_failed_bank_payment_mail_never_reaches_the_reader_or_an_entry(conn):
     )  # fmt: skip
     assert ingest.process_message(conn, NoReader(), user_id=1, account_id=1, external_id="1:fail", parsed=parsed, today=TODAY) == "ignored"
     assert entries_of(conn) == []
+
+
+class FakeSlip(FakeMail):
+    def extract(self, image, media_type, today):
+        return dict(self.fields)
+
+
+def slip(conn, **fields):
+    _n[0] += 1
+    reader = FakeSlip(**({"occurred_time": "20:51"} | fields))
+    return ingest.process_photo(
+        conn, reader, user_id=1, image=f"slip-{_n[0]}".encode(), album="K PLUS", taken_at=datetime.now(timezone.utc), today=TODAY,
+    )
+
+
+def test_a_slip_proves_it_was_a_transfer_and_removes_the_card_label(conn):
+    kplus(conn)
+    assert slip(conn) == "matched"
+    (row,) = entries_of(conn)
+    assert (row["card_check"], row["note"]) == ("transfer", None)
+    sweep(conn, at(20, 51) + timedelta(hours=13))
+    assert entries_of(conn)[0]["card_check"] == "transfer"  # the wait never turns it into a card payment
+
+
+def test_a_slip_first_then_the_notification_is_a_transfer_too(conn):
+    assert slip(conn) == "created"
+    assert kplus(conn) == "matched"
+    (row,) = entries_of(conn)
+    assert row["card_check"] == "transfer"
+
+
+def test_an_entry_that_was_already_a_card_payment_loses_the_label_when_a_slip_arrives(conn):
+    kplus(conn)
+    sweep(conn, at(20, 51) + timedelta(hours=13))
+    assert entries_of(conn)[0]["card_check"] == "card"
+    assert slip(conn) == "matched"
+    (row,) = entries_of(conn)
+    assert (row["card_check"], row["note"]) == ("transfer", None)
+
+
+def test_the_migration_fixes_entries_that_already_have_a_slip_and_a_card_label(conn):
+    kplus(conn)
+    sweep(conn, at(20, 51) + timedelta(hours=13))
+    conn.execute("UPDATE entries SET note = 'Card payment - Lunch'")
+    conn.execute("INSERT INTO source_items (id, user_id, source_type, external_id, received_at, created_at, prefilter_result, decision) "
+                 "VALUES ('p1', 1, 'photo', 'h1', 'x', 'x', 'passed', 'matched')")  # fmt: skip
+    conn.execute("INSERT INTO entry_sources (entry_id, source_item_id, link_kind, linked_at) SELECT id, 'p1', 'matched', 'x' FROM entries")
+    conn.commit()
+    db._migration_slip_means_transfer(conn)
+    (row,) = entries_of(conn)
+    assert (row["card_check"], row["note"]) == ("transfer", "Lunch")

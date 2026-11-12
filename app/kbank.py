@@ -167,6 +167,14 @@ def find_movement(
     return best
 
 
+def has_slip(conn: sqlite3.Connection, entry_id: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM entry_sources es JOIN source_items s ON s.id = es.source_item_id "
+        "WHERE es.entry_id = ? AND s.source_type = 'photo'",
+        (entry_id,),
+    ).fetchone() is not None
+
+
 def absorb(conn: sqlite3.Connection, row: sqlite3.Row, found, hhmm: str | None, kind: str) -> None:
     """Add what a later source knows to the entry (never overwrite): payee, note, reference, exact minute, card check."""
     sets, values = [], []
@@ -185,6 +193,8 @@ def absorb(conn: sqlite3.Connection, row: sqlite3.Row, found, hhmm: str | None, 
         check = "transfer"  # the bank mailed it, so it was not a card payment
     elif check is None and is_bank_source(kind):
         check = initial_card_check(kind, found.direction)
+    if check in ("waiting", "card") and (kind == "photo" or has_slip(conn, row["id"])):
+        check = "transfer"  # a slip exists only for a transfer the owner made, never for a card payment
     if check != row["card_check"]:
         sets.append("card_check = ?"), values.append(check)
         note = row["note"] or ""
@@ -200,6 +210,9 @@ def settle_waiting(conn: sqlite3.Connection, now: datetime | None = None, hold_h
     limit = timedelta(hours=config.card_hold_hours() if hold_hours is None else hold_hours)
     done = 0
     for row in conn.execute("SELECT id, occurred_on, occurred_time, note FROM entries WHERE card_check = 'waiting'").fetchall():
+        if has_slip(conn, row["id"]):
+            conn.execute("UPDATE entries SET card_check = 'transfer', updated_at = ? WHERE id = ?", (now_iso(), row["id"]))
+            continue
         theirs = datetime.combine(date.fromisoformat(row["occurred_on"]), time.fromisoformat(row["occurred_time"]), tzinfo=config.TZ)
         if now - theirs >= limit:
             note = CARD_NOTE + (f" - {row['note']}" if row["note"] else "")
