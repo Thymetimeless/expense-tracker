@@ -168,10 +168,25 @@ def test_receipt_keywords_pass(subject, body):
 
 
 def test_allowed_domains_pass_including_subdomains():
-    allowed = {"kasikornbank.com"}
-    assert mail.prefilter(parsed_of("Hi", "hello", "a@kasikornbank.com"), allowed) == ("passed", "allowed-domain")
-    assert mail.prefilter(parsed_of("Hi", "hello", "a@alerts.kasikornbank.com"), allowed)[0] == "passed"
-    assert mail.prefilter(parsed_of("Hi", "hello", "a@evilkasikornbank.com"), allowed)[0] == "ignored"
+    allowed = {"shop.example"}
+    assert mail.prefilter(parsed_of("Hi", "hello", "a@shop.example"), allowed) == ("passed", "allowed-domain")
+    assert mail.prefilter(parsed_of("Hi", "hello", "a@alerts.shop.example"), allowed)[0] == "passed"
+    assert mail.prefilter(parsed_of("Hi", "hello", "a@evilshop.example"), allowed)[0] == "ignored"
+
+
+def test_bank_mails_pass_only_as_a_success_result_even_when_the_bank_is_listed():
+    bank, allowed = "a@kasikornbank.com", {"kasikornbank.com"}
+    assert mail.prefilter(parsed_of("Result of Bill Payment (Success)", "hello", bank), allowed) == ("passed", "bank-result")
+    assert mail.prefilter(parsed_of("Result of QR Payment (Failure)", "hello", bank), allowed) == ("ignored", "bank-failure")
+    for subject in ("E-statement for saving account no. XXX-X-XX123-4", "Notice Of Log In", "New Terms and Conditions"):
+        assert mail.prefilter(parsed_of(subject, "ใบเสร็จ", bank), allowed) == ("ignored", "bank-other")
+
+
+def test_a_receipt_word_only_in_the_body_of_a_mail_with_an_unsubscribe_header_is_marketing():
+    promo = parsed_of("Get a $25 Reward", "see your receipt, spend more", unsub=True)
+    assert mail.prefilter(promo) == ("ignored", "marketing")
+    assert mail.prefilter(parsed_of("Your Shop E-Receipt", "thanks", unsub=True))[0] == "passed"
+    assert mail.prefilter(parsed_of("Your Grab E-Receipt", "thanks")) == ("passed", "receipt-keyword")
 
 
 def test_marketing_and_plain_mail_are_ignored():

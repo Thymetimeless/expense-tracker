@@ -283,7 +283,8 @@ class AgyExtractor:
         if not self._gate.acquire(timeout=5):
             raise ExtractionError("The reader is busy with another item. Try again in a minute.")
         try:
-            with tempfile.TemporaryDirectory() as workdir:  # holds only this item's files
+            # holds only this item's files; on Windows agy can still hold a handle when it exits, and a failed cleanup must not lose the answer
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workdir:
                 Path(workdir, "schema.json").write_text(json.dumps(schema or RECEIPT_SCHEMA), encoding="ascii")
                 if image is not None:
                     Path(workdir, "receipt.jpg").write_bytes(image)

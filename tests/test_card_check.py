@@ -80,7 +80,8 @@ def line(conn, amount="-25.00", balance="1,185.14", hhmm="20:51", kind="รา�
 def mail_in(conn, sender, fields, hour=20, minute=40):
     _n[0] += 1
     when = f"Mon, 14 Dec 2026 {hour:02d}:{minute:02d}:00 +0700"
-    parsed = mail.parse_message(make_raw(subject="Your receipt", body="Total 25.00 THB", sender=sender, date=when))
+    subject = "Result of QR Payment (Success)" if BANK in sender else "Your receipt"  # the bank's own receipts are titled like this
+    parsed = mail.parse_message(make_raw(subject=subject, body="Total 25.00 THB", sender=sender, date=when))
     return ingest.process_message(
         conn, FakeMail(**fields), user_id=1, account_id=1, external_id=f"1:{_n[0]}", parsed=parsed, today=TODAY,
     )  # fmt: skip

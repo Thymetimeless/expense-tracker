@@ -159,6 +159,9 @@ _RECEIPT_WORDS = re.compile(
 )
 
 
+_BANK_RESULT = re.compile(r"result of .+\(success", re.IGNORECASE)
+
+
 def has_strong_otp(text: str) -> bool:
     return bool(_STRONG_OTP.search(text)) and bool(_CODE.search(text))
 
@@ -186,11 +189,20 @@ def prefilter(
     if has_strong_otp(combined):
         return "dropped_sensitive", "otp-strong"
     domain = parsed.from_domain or ""
-    if "(failure)" in parsed.subject.lower() and domain in config.kbank_mail_domains():
-        return "ignored", "bank-failure"  # a payment that did not go through moves no money
+    if domain in config.kbank_mail_domains():
+        # The bank's own mails: only "Result of ... (Success)" is a receipt. Failures move no money, and e-statements,
+        # log-in notices and terms are not receipts. This comes before the sender list, so listing the bank cannot change it.
+        if "(failure)" in parsed.subject.lower():
+            return "ignored", "bank-failure"
+        if _BANK_RESULT.match(parsed.subject.strip()):
+            return "passed", "bank-result"
+        return "ignored", "bank-other"
     if any(domain == d or domain.endswith("." + d) for d in allowed_domains):
         return "passed", "allowed-domain"
     if _RECEIPT_WORDS.search(combined):
+        # Shop promotions mention "receipt" or a payment in their footer: with an unsubscribe header the word must be in the subject.
+        if parsed.has_list_unsubscribe and not _RECEIPT_WORDS.search(parsed.subject):
+            return "ignored", "marketing"
         return "passed", "receipt-keyword"
     if parsed.has_list_unsubscribe:
         return "ignored", "marketing"
