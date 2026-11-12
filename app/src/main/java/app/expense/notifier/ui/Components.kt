@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.currentCompositeKeyHash
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.expense.notifier.api.ApiClient
 import app.expense.notifier.api.ApiException
 import app.expense.notifier.api.CategoryGroup
@@ -77,17 +80,32 @@ class Loader<T> {
  */
 @Composable
 fun <T> rememberLoader(vm: AppViewModel, key: Any?, block: ApiClient.() -> T): Loader<T> {
-    val loader = remember(key) { Loader<T>() }
+    // The last value of every loader lives in a ViewModel of the screen's back-stack entry. When the screen comes back
+    // (for example after Edit) it starts with that data instead of a spinner, so the page is as tall as before and the
+    // saved scroll position is kept instead of being clamped to the top.
+    val cache = viewModel<LoaderCache>()
+    val cacheKey = key to currentCompositeKeyHash
+    val loader = remember(key) {
+        Loader<T>().also { l ->
+            @Suppress("UNCHECKED_CAST")
+            (cache.last[cacheKey] as T?)?.let { l.state = Load.Ready(it) }
+        }
+    }
     val version = vm.dataVersion
     LaunchedEffect(key, version, loader.tick) {
         if (loader.state !is Load.Ready) loader.state = Load.Loading
         loader.state = try {
-            Load.Ready(vm.call(block))
+            Load.Ready(vm.call(block)).also { cache.last[cacheKey] = it.value }
         } catch (e: ApiException) {
             Load.Failed(e.message.orEmpty())
         }
     }
     return loader
+}
+
+/** Last loaded value of each loader of one screen (see [rememberLoader]). */
+class LoaderCache : ViewModel() {
+    val last = HashMap<Any?, Any?>()
 }
 
 /** A spinner that only appears if loading takes longer than 400 ms; a quicker load would flash a dot for one frame. */
