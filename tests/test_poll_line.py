@@ -21,3 +21,22 @@ def test_the_chain_is_checked_per_account_because_the_room_mixes_accounts():
     other_account = LINE_IN.replace("x3456-x", "x7777-x").replace("2,260.14", "9,999.00").replace("20:37", "20:40")
     _, warnings = poll_line.payloads([LINE_IN, other_account, NEXT])
     assert warnings == []
+
+
+def test_a_loopback_poller_sends_the_secure_session_cookie_over_http():
+    import http.cookiejar
+    import urllib.request
+
+    from scripts import poll_line
+
+    def sends(base: str, host: str) -> bool:
+        jar = poll_line.cookie_jar(base)
+        jar.set_cookie(http.cookiejar.Cookie(
+            0, "session", "x", None, False, host, True, False, "/", True, True, None, True, None, None, {},
+        ))  # fmt: skip
+        request = urllib.request.Request(base + "/api/me")
+        jar.add_cookie_header(request)
+        return request.has_header("Cookie")
+
+    assert sends("http://127.0.0.1:8780", "127.0.0.1")
+    assert not sends("http://192.168.1.10:8780", "192.168.1.10")  # any other plain-http address still does not get the cookie

@@ -57,8 +57,16 @@ def read_room(cli: str, room: str, count: int) -> list[str]:
     return result.stdout.splitlines()
 
 
+def cookie_jar(base: str) -> http.cookiejar.CookieJar:
+    """The tracker's session cookie is Secure. A poller on the same machine talks to http://127.0.0.1 (no TLS needed
+    there), so for a loopback address only, Secure cookies are sent over http too."""
+    loopback = urllib.parse.urlsplit(base).hostname in ("127.0.0.1", "localhost")
+    policy = http.cookiejar.DefaultCookiePolicy(secure_protocols=("https", "wss", "http") if loopback else ("https", "wss"))
+    return http.cookiejar.CookieJar(policy=policy)
+
+
 def sign_in(base: str, user: str, password: str) -> urllib.request.OpenerDirector:
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar(base)))
     page = opener.open(base + "/login", timeout=30).read().decode("utf-8")
     token = re.search(r'name="csrf" value="([^"]+)"', page)
     if not token:

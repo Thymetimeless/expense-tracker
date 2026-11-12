@@ -1,0 +1,16 @@
+# systemd USER unit: read the "KBank Live" LINE room through line-cli and post each K PLUS movement to the tracker.
+# Needs expense-chromium.service (the headless Chrome signed in to LINE) and a secrets file with
+# EXPENSE_URL=http://127.0.0.1:8780, EXPENSE_USER, EXPENSE_PASSWORD and EXPENSE_LINE_CLI=%h/line-cli/line.mjs (mode 600).
+# line-cli needs Node 20+, so PATH starts with a user-level Node in ~/node.
+[Unit]
+Description=Read KBank Live in LINE and post new movements to the tracker
+After=expense-tracker.service expense-chromium.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/expense-tracker
+EnvironmentFile=%h/expense-tracker/.env
+EnvironmentFile=%h/expense-data/secrets/line.env
+Environment=PATH=%h/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/expense-tracker/.venv/bin/python -m scripts.poll_line
+TimeoutStartSec=300
