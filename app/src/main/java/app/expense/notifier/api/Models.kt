@@ -172,7 +172,10 @@ data class Similar(
     val sources: List<String>,
 )
 
-data class ReviewItem(val entry: Entry, val srcSubject: String?, val srcDomain: String?, val txnRef: String?, val similar: List<Similar>)
+data class ReviewItem(
+    val entry: Entry, val srcSubject: String?, val srcDomain: String?, val txnRef: String?, val similar: List<Similar>,
+    val time: String? = null, val sources: List<String> = emptyList(),
+)
 
 data class MailDetail(val id: String, val subject: String?, val senderDomain: String?, val receivedAt: String)
 
@@ -186,6 +189,8 @@ data class ReviewQueue(val pending: List<ReviewItem>, val details: List<MailDeta
                     srcSubject = e.str("src_subject"),
                     srcDomain = e.str("src_domain"),
                     txnRef = e.str("txn_ref"),
+                    time = e.str("time"),
+                    sources = e.optJSONArray("sources")?.let { a -> List(a.length()) { i -> a.getString(i) } } ?: emptyList(),
                     similar = p.list("similar").map {
                         Similar(
                             it.getString("id"), it.getString("occurred_on"), it.str("occurred_time"), it.str("counterparty"),

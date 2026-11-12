@@ -70,10 +70,17 @@ object Routes {
 fun AppShell(vm: AppViewModel, username: String) {
     val nav = rememberNavController()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    fun go(to: String) = nav.navigate(to) {
-        popUpTo(nav.graph.findStartDestination().id) { saveState = to != Routes.MORE }
-        launchSingleTop = true
-        restoreState = to != Routes.MORE
+    fun go(to: String) {
+        // Home is the bottom of the stack: go back down to it (navigate + single top did nothing from the More page).
+        if (to == Routes.HOME) {
+            nav.popBackStack(Routes.HOME, inclusive = false)
+            return
+        }
+        nav.navigate(to) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = to != Routes.MORE }
+            launchSingleTop = true
+            restoreState = to != Routes.MORE
+        }
     }
 
     // The screens pad themselves for the status bar and the keyboard, so the Scaffold adds no system insets (it
@@ -201,7 +208,7 @@ private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: ()
                     Triple(Ic.Import, "Import a statement" to "CSV, Excel or PDF statement", "import"),
                     Triple(Ic.Recurring, "Recurring entries" to "Rent, subscriptions, salary", "recurring"),
                     Triple(Ic.Phone, "Phone sync" to "Notifications and photo albums", "devices"),
-                    Triple(Ic.Categories, "Categories" to "Add, rename, move or hide", "categories"),
+                    Triple(Ic.Categories, "Categories" to "Add, rename, colour or hide", "categories"),
                 )
                 rows.forEachIndexed { i, (icon, text, path) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 72.dp).height(1.dp).background(Tokens.Line))

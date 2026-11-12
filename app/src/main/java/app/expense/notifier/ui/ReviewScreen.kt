@@ -105,6 +105,12 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                             Surface(shape = RoundedCornerShape(12.dp), color = Tokens.WarnSoft) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("Might be the same payment as:", color = Tokens.Warn, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                    // This entry's own time and sources, so the candidates below can be compared with it.
+                                    Text(
+                                        "This one: " + listOfNotNull(Format.shortDay(e.occurredOn, today), item.time).joinToString(" ") +
+                                            (if (item.sources.isNotEmpty()) " · From: " + item.sources.joinToString(", ") else ""),
+                                        fontSize = 14.sp, color = Tokens.Warn,
+                                    )
                                     item.similar.forEach { s ->
                                         Surface(shape = RoundedCornerShape(10.dp), color = Tokens.Card) {
                                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
