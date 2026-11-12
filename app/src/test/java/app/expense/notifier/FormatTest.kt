@@ -73,7 +73,7 @@ class FormatTest {
     fun thePaymentLabelComesFromTheReceiptOrTheBankCheck() {
         assertEquals("Cash", Format.paymentLabel("cash", "card"))  // what the receipt prints wins
         assertEquals("Card payment", Format.paymentLabel(null, "card"))
-        assertEquals("QR payment", Format.paymentLabel("qr", null))
+        assertEquals(null, Format.paymentLabel("qr", null))  // scan-to-pay is a transfer
         assertEquals(null, Format.paymentLabel("transfer", "card"))
         assertEquals(null, Format.paymentLabel(null, "waiting"))
     }

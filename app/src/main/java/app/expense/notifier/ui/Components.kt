@@ -223,17 +223,13 @@ fun Labeled(label: String, modifier: Modifier = Modifier, content: @Composable (
 /** True when the account tracks expenses only: screens leave out income, net, the income chip and the type switch. */
 val LocalExpenseOnly = androidx.compose.runtime.compositionLocalOf { false }
 
-/** The amount with, under it, how the entry was paid (Card payment in blue, Cash in green, QR payment in purple). */
+/** The amount with, under it, how the entry was paid (Card payment in blue, Cash in green; a transfer has no label). */
 @Composable
 fun AmountWithPayment(e: Entry) {
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
         Format.paymentLabel(e.payment, e.cardCheck)?.let { label ->
-            val color = when (label) {
-                "Cash" -> Tokens.In
-                "QR payment" -> Color(0xFF7C3AED)
-                else -> Tokens.Accent
-            }
+            val color = if (label == "Cash") Tokens.In else Tokens.Accent
             Text(
                 label, Modifier.border(1.dp, color, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
                 fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color,

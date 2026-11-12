@@ -239,7 +239,7 @@ fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         DirectionSwitch(d.direction) { onChange(d.copy(direction = it, category = "")) }
         Labeled("Paid by (optional)") {
-            Segmented(listOf("" to "Not set", "card" to "Card", "cash" to "Cash", "qr" to "QR"), d.payment) { onChange(d.copy(payment = it)) }
+            Segmented(listOf("" to "Not set", "card" to "Card", "cash" to "Cash", "transfer" to "Transfer"), if (d.payment == "qr") "transfer" else d.payment) { onChange(d.copy(payment = it)) }
         }
         Labeled("Amount (THB)") {
             OutlinedTextField(
