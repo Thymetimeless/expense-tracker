@@ -89,7 +89,10 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                 // The amount sits beside the name so the lines below get the full width (a 28-character reference fits).
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(e.counterparty ?: "(no payee)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-                                    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+                                        if (Format.isCardPayment(e.note)) Text("Card payment", fontSize = 12.sp, color = Tokens.Muted)
+                                    }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(Format.shortDay(e.occurredOn, today), fontSize = 14.sp, color = Tokens.Muted)
@@ -98,7 +101,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                         Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
                                     }
                                 }
-                                if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
+                                Format.noteWithoutCardLabel(e.note)?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
                                 e.cardWaitUntil?.let { Row { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) } }
                             }
                         }

@@ -317,7 +317,10 @@ fun EntryRow(
                         fontWeight = if (e.counterparty == null) FontWeight.Medium else FontWeight.SemiBold,
                         color = if (e.counterparty == null) Tokens.Muted else Tokens.Text,
                     )
-                    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+                        if (Format.isCardPayment(e.note)) Text("Card payment", fontSize = 12.sp, color = Tokens.Muted)
+                    }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (showDate) Text(Format.shortDay(e.occurredOn, today), fontSize = 14.sp, color = Tokens.Muted)
@@ -333,7 +336,7 @@ fun EntryRow(
                     // Waiting for the bank's mail: until then the app cannot tell a transfer from a card payment.
                     e.cardWaitUntil?.let { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) }
                 }
-                if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
+                Format.noteWithoutCardLabel(e.note)?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
             }
         }
         if (e.pending) {

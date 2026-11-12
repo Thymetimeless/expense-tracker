@@ -56,6 +56,13 @@ object Format {
         }.getOrDefault(it.take(16).replace('T', ' '))
     }
 
+    /** True when the note starts with the system's "Card payment" label (the server adds it after the bank mail did not come). */
+    fun isCardPayment(note: String?): Boolean = note != null && note.startsWith("Card payment")
+
+    /** The note without the "Card payment" label, which is shown under the amount instead; null when nothing is left. */
+    fun noteWithoutCardLabel(note: String?): String? =
+        if (isCardPayment(note)) note!!.removePrefix("Card payment").removePrefix(" - ").trim().ifEmpty { null } else note?.takeIf { it.isNotBlank() }
+
     /** A readable name for where an entry came from: package names of the poller and the bank apps are not for people. */
     fun sourceName(domain: String?): String? = when (domain) {
         "line.kbank" -> "KBank Live"

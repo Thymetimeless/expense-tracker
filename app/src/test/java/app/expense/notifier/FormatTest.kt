@@ -56,4 +56,16 @@ class FormatTest {
         assertEquals("?", Format.initial(null))
         assertEquals("?", Format.initial(""))
     }
+
+    @Test
+    fun cardPaymentLabelIsSplitFromTheRestOfTheNote() {
+        assertEquals(true, Format.isCardPayment("Card payment"))
+        assertEquals(true, Format.isCardPayment("Card payment - Saver Bike ride"))
+        assertEquals(false, Format.isCardPayment("Lunch"))
+        assertEquals(null, Format.noteWithoutCardLabel("Card payment"))
+        assertEquals("Saver Bike ride", Format.noteWithoutCardLabel("Card payment - Saver Bike ride"))
+        assertEquals("Lunch", Format.noteWithoutCardLabel("Lunch"))
+        assertEquals(null, Format.noteWithoutCardLabel(" "))
+        assertEquals(null, Format.noteWithoutCardLabel(null))
+    }
 }
