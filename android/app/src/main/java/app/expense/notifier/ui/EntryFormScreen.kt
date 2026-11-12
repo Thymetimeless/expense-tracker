@@ -1,0 +1,290 @@
+package app.expense.notifier.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.expense.notifier.api.ApiException
+import app.expense.notifier.api.CategoryNode
+import app.expense.notifier.api.EntryDetail
+import app.expense.notifier.api.EntryDraft
+import app.expense.notifier.api.addEntry
+import app.expense.notifier.api.categories
+import app.expense.notifier.api.deleteEntry
+import app.expense.notifier.api.entryDetail
+import app.expense.notifier.api.updateEntry
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/** Add a new entry, or edit the one with [entryId]. Calls [onDone] after saving, deleting or cancelling. */
+@Composable
+fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
+    val editing = entryId != null
+    var draft by remember(entryId) { mutableStateOf<EntryDraft?>(if (editing) null else EntryDraft(occurredOn = Format.today())) }
+    var detail by remember(entryId) { mutableStateOf<EntryDetail?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    if (editing && draft == null) {
+        LaunchedEffect(entryId) {
+            try {
+                val full = vm.call { entryDetail(entryId!!) }
+                detail = full
+                val e = full.entry
+                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty(), e.payment.orEmpty())
+            } catch (e: ApiException) {
+                loadError = e.message
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScreenHeader(if (editing) "Edit entry" else "Add entry", onDone)
+        loadError?.let { ErrorBox(it) }
+        val d = draft
+        if (d == null) {
+            if (loadError == null) DelayedSpinner()
+            return@Column
+        }
+        error?.let { ErrorBox(it) }
+        Panel {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                EntryFields(vm, d) { draft = it }
+                AppButton(
+                    if (editing) "Save changes" else "Save",
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                if (editing) {
+                                    vm.call { updateEntry(entryId!!, d) }
+                                } else {
+                                    val saved = vm.call { addEntry(d) }
+                                    if (saved.duplicate) Toast.makeText(context, "Saved. Another entry with the same type, amount and date already exists.", Toast.LENGTH_LONG).show()
+                                }
+                                vm.changed()
+                                onDone()
+                            } catch (e: ApiException) {
+                                error = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(), enabled = !busy && d.amount.isNotBlank(),
+                )
+                if (d.amount.isBlank()) Text("Enter an amount to save.", fontSize = 13.sp, color = Tokens.Muted)
+                AppButton("Cancel", onDone, Modifier.fillMaxWidth(), kind = Kind.Ghost)
+            }
+        }
+        detail?.takeIf { editing }?.let { SourcesPanel(it) }
+        if (editing) AppButton("Delete this entry", { confirmDelete = true }, Modifier.fillMaxWidth(), kind = Kind.Danger)
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this entry?") },
+            text = { draft?.let { Text((it.counterparty.ifBlank { "Unknown payee" }) + " · " + it.amount + " THB") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        try {
+                            vm.call { deleteEntry(entryId!!) }
+                            vm.changed()
+                            onDone()
+                        } catch (e: ApiException) {
+                            error = e.message
+                        }
+                    }
+                }) { Text("Delete", color = Tokens.Out) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun ScreenHeader(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // The arrow is drawn 10 dp to the left of its 44 dp touch area, so it lines up with the page margin.
+        Box(Modifier.size(44.dp).offset(x = (-16).dp).clickable(role = Role.Button, onClickLabel = "Back", onClick = onBack), contentAlignment = Alignment.Center) {
+            Icon24(Ic.Back, Tokens.Text)
+        }
+        ScreenTitle(title)
+    }
+}
+
+/** Expense / Income switch: the chosen side is lifted and coloured red or green, like the website's. */
+@Composable
+fun DirectionSwitch(direction: String, onChange: (String) -> Unit) {
+    if (LocalExpenseOnly.current) return
+    Segmented(listOf("expense" to "Expense", "income" to "Income"), direction, colorOf = { if (it == "income") Tokens.In else Tokens.Out }, onSelect = onChange)
+}
+
+/** A date field that opens the date picker. With [onClear] it is optional and shows a Clear button when filled. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateField(value: String, label: String = "Date", onClear: (() -> Unit)? = null, onChange: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Labeled(label) {
+        Box {
+            OutlinedTextField(
+                value = if (value.isEmpty()) "" else Format.longDate(value), onValueChange = {}, readOnly = true, singleLine = true,
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("None") },
+            )
+            Box(Modifier.matchParentSize().clickable { open = true })
+            if (onClear != null && value.isNotEmpty()) {
+                TextButton(onClick = onClear, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { Text("Clear") }
+            }
+        }
+    }
+    if (open) {
+        val initial = runCatching { LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onChange(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
+                    open = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+}
+
+/** A category drop-down for [direction], each category with its colour dot. */
+@Composable
+fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: String, allowAny: Boolean = false, onChange: (String) -> Unit) {
+    val loader = rememberLoader(vm, value) { categories(value) }
+    var open by remember { mutableStateOf(false) }
+    val groups: List<CategoryNode> = (loader.state as? Load.Ready)?.value.orEmpty().filter { direction == null || it.direction == direction }
+    Labeled(label) { Box {
+        OutlinedTextField(
+            value = if (value.isEmpty()) (if (allowAny) "Any category" else "No category") else Format.capFirst(value),
+            onValueChange = {}, readOnly = true, singleLine = true,
+            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp).rotate(90f)) },
+        )
+        Box(Modifier.matchParentSize().clickable { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(if (allowAny) "Any category" else "No category") }, onClick = { onChange(""); open = false })
+            groups.forEach { g ->
+                DropdownMenuItem(
+                    leadingIcon = { ColorDot(g.color, 12.dp) },
+                    text = { Text(Format.capFirst(g.name)) },
+                    onClick = { onChange(g.name); open = false },
+                )
+            }
+        }
+    } }
+}
+
+/** The fields of an entry: type switch, amount, date, payee, category and note. Used by Add/Edit, receipts and mails. */
+@Composable
+fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        DirectionSwitch(d.direction) { onChange(d.copy(direction = it, category = "")) }
+        Labeled("Amount (THB)") {
+            OutlinedTextField(
+                value = d.amount, onValueChange = { onChange(d.copy(amount = it)) },
+                placeholder = { Text("0.00", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8)) },
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold),
+                singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+        }
+        DateField(d.occurredOn) { onChange(d.copy(occurredOn = it)) }
+        Labeled("Payee / source (optional)") {
+            OutlinedTextField(
+                value = d.counterparty, onValueChange = { onChange(d.copy(counterparty = it)) },
+                singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { onChange(d.copy(category = it)) }
+        Labeled("Paid by (optional)") {
+            Segmented(listOf("" to "Not set", "card" to "Card", "cash" to "Cash", "transfer" to "Transfer"), if (d.payment == "qr") "transfer" else d.payment) { onChange(d.copy(payment = it)) }
+        }
+        Labeled("Note (optional)") {
+            OutlinedTextField(
+                value = d.note, onValueChange = { onChange(d.copy(note = it)) },
+                minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** Read-only: every source this entry was built from, then its reference. Only shown when an entry is opened. */
+@Composable
+private fun SourcesPanel(d: EntryDetail) {
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionTitle("Where this came from")
+            d.sources.forEach { s ->
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(s.label, color = Tokens.Text)
+                    Format.sourceTime(s.at)?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
+                }
+            }
+            d.time?.let { Text("Transaction time $it", fontSize = 14.sp, color = Tokens.Muted) }
+            d.ref?.let {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text("Ref $it", fontSize = 13.sp, color = Tokens.Muted)
+                }
+            }
+        }
+    }
+}
