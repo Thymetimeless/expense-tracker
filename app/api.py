@@ -242,7 +242,9 @@ def make_router(get_db, ctx) -> APIRouter:
             "pending": [
                 {
                     "entry": {**entry_json(p["entry"], colors), "src_subject": p["entry"]["src_subject"], "src_domain": p["entry"]["src_domain"],
-                              "txn_ref": p["entry"]["txn_ref_raw"]},
+                              "txn_ref": p["entry"]["txn_ref_raw"], "time": p["entry"]["occurred_time"],
+                              # only needed to compare against the similar entries, so only listed for those
+                              "sources": [x["label"] for x in m.entry_sources(conn, user["id"], p["entry"]["id"])] if p["similar"] else []},
                     "similar": [dict(s) for s in p["similar"]],
                 }
                 for p in pending

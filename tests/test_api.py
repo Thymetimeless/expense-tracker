@@ -216,6 +216,7 @@ def test_an_entry_lists_every_source_it_was_built_from(client, db_file):
     conn.close()
     queue = client.get("/api/review").json()["pending"]
     card = next(p for p in queue if p["entry"]["id"] == other)
+    assert card["entry"]["sources"] == ["Entered by hand"] and "time" in card["entry"]  # for comparing with the candidates
     candidate = next(s for s in card["similar"] if s["id"] == entry_id)
     assert candidate["amount_minor"] == 24931 and candidate["counterparty"] == "Shop" and candidate["direction"] == "expense"
     assert candidate["sources"] == ["KBank Live (LINE)", "K PLUS email", "Slip photo"]
