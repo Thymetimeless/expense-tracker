@@ -26,6 +26,7 @@ from . import (
     api, categories, categorize, config, db, dedupe, entries, extract, imports, ingest, kbank, notify, recurring, releases, security, statement,
     stats,
     status,
+    truemoney,
 )  # fmt: skip
 from .money import format_minor, parse_amount_minor
 
@@ -1140,7 +1141,10 @@ def create_app(
             # Testing only: a stand-in app (EXPENSE_NOTIFY_ALIASES) is read as the real one, after its own allow check.
             clean["package"] = config.notify_aliases().get(clean["package"], clean["package"])
             # The bank's own texts are read locally, so they work even while the reader is switched off.
-            bank_text = kbank.parse(clean["package"], clean["title"], clean["text"]) is not None
+            bank_text = (
+                kbank.parse(clean["package"], clean["title"], clean["text"]) is not None
+                or truemoney.parse(clean["package"], clean["title"], clean["text"], clean["posted_at"]) is not None
+            )
             disabled = None if bank_text else disabled_reason(user)
             if disabled:
                 return JSONResponse({"error": disabled}, status_code=503)

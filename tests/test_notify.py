@@ -328,3 +328,33 @@ def test_a_stand_in_app_is_read_as_k_plus_when_aliased(phone, db_file, monkeypat
     assert [tuple(r) for r in found] == [(123, "expense", "21:05")]
     assert rows(db_file, "SELECT sender_domain FROM source_items")[0][0] == "com.kasikorn.retail.mbanking.wap"
     assert fake.texts == []  # read by the local K PLUS parser, not by the reader
+
+
+WALLET = {
+    "package": "th.co.truemoney.wallet", "title": "Payment successful",
+    "text": "You paid ฿ 19.00  to 7-Eleven. Your balance is ฿ 111.75",
+    "posted_at": "2026-11-12T05:58:10Z", "key": "tm-1",
+}  # fmt: skip
+
+
+def test_a_truemoney_payment_is_read_locally_with_its_posting_time(phone, db_file):
+    client, fake = phone
+    allow(db_file, package=WALLET["package"])
+    assert send(client, dict(WALLET)).status_code == 202
+    again = dict(WALLET, key="tm-2", text=WALLET["text"].replace("111.75", "92.75"))  # a second 19.00 at the same minute
+    assert send(client, again).status_code == 202
+    found = rows(db_file, "SELECT amount_minor, direction, counterparty, occurred_on, occurred_time, card_check FROM entries")
+    assert [tuple(r) for r in found] == [(1900, "expense", "7-Eleven", "2026-11-12", "12:58", None)] * 2
+    assert fake.texts == []  # no reader call
+
+
+def test_truemoney_offers_still_go_to_the_reader(phone, db_file):
+    client, fake = phone
+    allow(db_file, package=WALLET["package"])
+    promo = dict(WALLET, title="You got 2 coins", text="Coins can be exchanged for cashback now.", key="tm-3")
+    fake.result = {"is_financial_record": False, "direction": None, "occurred_on": None, "amount": None,
+                   "counterparty": None, "description": None, "transaction_ref": None, "needs_review": True,
+                   "reason": "Promotion."}  # fmt: skip
+    assert send(client, promo).status_code == 202
+    assert len(fake.texts) == 1
+    assert rows(db_file, "SELECT COUNT(*) FROM entries")[0][0] == 0

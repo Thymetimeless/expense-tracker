@@ -14,7 +14,7 @@ import uuid
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import categorize, config, dedupe, entries, extract, kbank, mail
+from . import categorize, config, dedupe, entries, extract, kbank, mail, truemoney
 
 SUBJECT_KEEP_DAYS = 14
 
@@ -306,6 +306,18 @@ def process_notification(
         )
         kbank.settle_waiting(conn)
         return result
+
+    wallet = truemoney.parse(package, title, text, posted_at)
+    if wallet is not None:  # a fixed-format wallet payment: read locally, and two equal payments stay two entries
+        found = extract.Extraction(
+            is_financial_record=True, direction="expense", occurred_on=wallet.at.date().isoformat(),
+            amount_minor=wallet.amount_minor, counterparty=wallet.payee, transaction_ref=None,
+            needs_review=False, reason="wallet text", occurred_time=f"{wallet.at:%H:%M}",
+        )  # fmt: skip
+        return _settle(
+            conn, record, user_id=user_id, found=found, fallback_date=wallet.at.date(), categorizer=categorizer,
+            kind=package, fallback_at=wallet.at,
+        )
 
     if conn.execute(
         "SELECT id FROM source_items WHERE user_id = ? AND content_hash = ? "
