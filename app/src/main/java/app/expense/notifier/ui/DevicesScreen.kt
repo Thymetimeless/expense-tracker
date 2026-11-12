@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.expense.notifier.Gallery
 import app.expense.notifier.MaintenanceWorker
+import app.expense.notifier.PhotoWorker
+import app.expense.notifier.Prefs
 import app.expense.notifier.api.ApiException
 import app.expense.notifier.api.addAlbum
 import app.expense.notifier.api.addApp
@@ -104,6 +106,18 @@ fun DevicesScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
             AddAlbum(context) { album -> act { vm.call { addAlbum(album) } } }
+            if (d.albums.isNotEmpty()) {
+                // A scan normally continues from the last one; this starts again from a week ago (at most 30 newest photos).
+                AppButton(
+                    "Read photos of the last 7 days now",
+                    {
+                        Prefs(context).lastPhotoScan = 0L
+                        PhotoWorker.scanNow(context)
+                        android.widget.Toast.makeText(context, "Reading photos from the last 7 days. Slips will appear in Review.", android.widget.Toast.LENGTH_LONG).show()
+                    },
+                    Modifier.fillMaxWidth(), kind = Kind.Outline,
+                )
+            }
         }
     }
 }
