@@ -72,6 +72,11 @@ Each item takes roughly 5-20 seconds; `EXPENSE_RECEIPT_DAILY_LIMIT` caps the pho
 Category suggestions for new payees use the same `agy` (one extra call per unknown payee, 5-20 seconds):
 only the payee name, the direction and your category names are sent. `EXPENSE_CATEGORY_DAILY_LIMIT` caps them.
 
+Repository layout: the server is at the root (`app/`, `scripts/`, `tests/`, `deploy/`) and the Android app is in
+`android/` (build and publish it from there with `android\scripts\publish.ps1`). Deploy only the server to thyme with
+`git archive HEAD -- . ':(exclude)android' | ssh thyme@192.168.1.10 'tar -x -C ~/expense-tracker'`
+(not the whole tree: the phone app does not belong on the server), then restart `expense-tracker`.
+
 Slip photos from the phone (Android app 1.5): the owner picks albums (for example Screenshots) on the
 Phone notifications and photos page. The app sends every new picture from those albums to
 `POST /api/photos`; the reader decides whether each one is a payment slip or receipt, and real ones

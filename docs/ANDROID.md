@@ -1,6 +1,6 @@
 # The Android app
 
-The Android app (Expense Notifier, project `expense-tracker-android`) is the tracker on the phone. Opening it
+The Android app (Expense Notifier, in the `android/` folder of this repository) is the tracker on the phone. Opening it
 shows the tracker's pages in its own window. You sign in with your user name and password on the tracker's
 login page, like on the web, and stay signed in. The phone does not store the password. There are no device
 tokens.
