@@ -58,12 +58,13 @@ object Format {
 
     /**
      * The label under the amount: how the receipt or the owner says it was paid, else a card payment found by the bank
-     * check (no bank mail). A transfer (QR included) gets no label.
+     * check (a bank mail or a slip proves a transfer, no bank mail means a card). QR counts as a transfer.
      */
-    fun paymentLabel(payment: String?, cardCheck: String?): String? = when (payment ?: if (cardCheck == "card") "card" else null) {
+    fun paymentLabel(payment: String?, cardCheck: String?): String? = when (payment ?: cardCheck) {
         "card" -> "Card payment"
         "cash" -> "Cash"
-        else -> null  // a transfer and a scan-to-pay (QR) payment are one kind and get no label
+        "transfer", "qr" -> "Transfer"
+        else -> null  // still waiting for the bank mail, or nothing is known
     }
 
     private val RIDE = Regex("^(.+?): (.+) to (.+)$")
