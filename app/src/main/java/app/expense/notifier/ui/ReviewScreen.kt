@@ -47,6 +47,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
     var problem by remember { mutableStateOf<String?>(null) }
     var rejecting by remember { mutableStateOf<ReviewItem?>(null) }
     var askAll by remember { mutableStateOf(0) }
+    var askSkipped by remember { mutableStateOf(0) }
     val today = remember { Format.today() }
 
     fun act(block: suspend () -> Unit) = scope.launch {
@@ -70,7 +71,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
             if (q.pending.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle("To confirm (${q.pending.size})", Modifier.weight(1f))
-                    if (q.confirmableCount > 0) AppButton("Confirm all ${q.confirmableCount}", { askAll = q.confirmableCount }, kind = Kind.Outline, small = true)
+                    if (q.confirmableCount > 0) AppButton("Confirm all ${q.confirmableCount}", { askAll = q.confirmableCount; askSkipped = q.pending.size - q.confirmableCount }, kind = Kind.Outline, small = true)
                 }
             }
             q.pending.forEach { item ->
@@ -79,18 +80,21 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(40.dp).background(Tokens.Soft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                Text(Format.initial(e.counterparty ?: item.srcDomain), color = Tokens.Muted, fontWeight = FontWeight.SemiBold)
+                                Text(Format.initial(e.counterparty ?: Format.sourceName(item.srcDomain)), color = Tokens.Muted, fontWeight = FontWeight.SemiBold)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(e.counterparty ?: item.srcDomain ?: "(no payee)", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-                                val line = listOfNotNull(Format.shortDay(e.occurredOn, today), item.srcSubject).joinToString(" · ")
+                                // The amount sits beside the name so the lines below get the full width (a 28-character reference fits).
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(e.counterparty ?: Format.sourceName(item.srcDomain) ?: "(no payee)", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                                    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+                                }
+                                val line = listOfNotNull(Format.shortDay(e.occurredOn, today), item.srcSubject?.takeIf { it != Format.sourceName(item.srcDomain) }).joinToString(" · ")
                                 Text(line, fontSize = 14.sp, color = Tokens.Muted)
-                                item.txnRef?.let { Text("Ref $it", fontSize = 13.sp, color = Tokens.Muted) }
+                                item.txnRef?.let { Text("Ref $it", fontSize = 12.sp, color = Tokens.Muted) }
                                 if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
                                 e.category?.let { Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted) }
                                 e.source?.let { Row { Badge(it, Tokens.AccentSoft, Tokens.Accent) } }
                             }
-                            Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
                         }
                         if (item.similar.isNotEmpty()) {
                             Surface(shape = RoundedCornerShape(12.dp), color = Tokens.WarnSoft) {
@@ -137,12 +141,13 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
         }
     }
 
-    if (askAll > 0) ConfirmAllDialog(askAll, onYes = { askAll = 0; act { vm.call { confirmAll() } } }, onNo = { askAll = 0 })
+    if (askAll > 0) ConfirmAllDialog(askAll, onYes = { askAll = 0; act { vm.call { confirmAll() } } }, onNo = { askAll = 0 }, skipped = askSkipped)
 
     rejecting?.let { item ->
         AlertDialog(
             onDismissRequest = { rejecting = null },
             title = { Text("Reject this entry?") },
+            text = { Text((item.entry.counterparty ?: Format.sourceName(item.srcDomain) ?: "(no payee)") + " · " + Format.signed(item.entry.direction, item.entry.amountMinor)) },
             confirmButton = { TextButton(onClick = { rejecting = null; act { vm.call { reject(item.entry.id) } } }) { Text("Reject", color = Tokens.Out) } },
             dismissButton = { TextButton(onClick = { rejecting = null }) { Text("Cancel") } },
         )

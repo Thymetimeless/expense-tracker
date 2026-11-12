@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -245,17 +246,22 @@ fun HelpText(text: String, modifier: Modifier = Modifier) {
 
 /** Says once that every amount is in baht (the lists show bare numbers). */
 @Composable
-fun CurrencyNote() {
-    Text("Amounts in THB", fontSize = 12.sp, color = Tokens.Muted)
+fun CurrencyNote(text: String = "Amounts in THB") {
+    Text(text, fontSize = 12.sp, color = Tokens.Muted)
 }
 
 /** Asks before something that touches many entries at once. */
 @Composable
-fun ConfirmAllDialog(count: Int, onYes: () -> Unit, onNo: () -> Unit) {
+fun ConfirmAllDialog(count: Int, onYes: () -> Unit, onNo: () -> Unit, skipped: Int = 0) {
     AlertDialog(
         onDismissRequest = onNo,
         title = { Text("Confirm $count ${if (count == 1) "entry" else "entries"}?") },
-        text = { Text("They will count in your totals. You can still edit or delete them later.") },
+        text = {
+            Text(
+                "They will count in your totals. You can still edit or delete them later." +
+                    if (skipped > 0) " $skipped that look like duplicates stay in Review." else "",
+            )
+        },
         confirmButton = { Button(onClick = onYes) { Text("Confirm all") } },
         dismissButton = { TextButton(onClick = onNo) { Text("Cancel") } },
     )
@@ -372,6 +378,44 @@ fun Donut(groups: List<CategoryGroup>, centre: String, modifier: Modifier = Modi
             Text("Total", fontSize = 11.sp, color = Tokens.Muted)
             Text(centre, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Tokens.Text, textAlign = TextAlign.Center)
         }
+    }
+}
+
+/** Like [SelectField] but the choices open in a dialog with a search box: for long lists such as the apps on the phone. */
+@Composable
+fun <T> SearchableSelect(label: String, text: String, options: List<Pair<T, String>>, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    Labeled(label, modifier) {
+        Box {
+            OutlinedTextField(
+                value = text, onValueChange = {}, readOnly = true, singleLine = true,
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp).rotate(90f)) },
+            )
+            Box(Modifier.matchParentSize().clickable { query = ""; open = true })
+        }
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(label) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Search") },
+                        shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                    )
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
+                        items(options.filter { it.second.contains(query.trim(), ignoreCase = true) }) { (value, name) ->
+                            Text(name, Modifier.fillMaxWidth().clickable { open = false; onSelect(value) }.padding(vertical = 12.dp), color = Tokens.Text)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        )
     }
 }
 

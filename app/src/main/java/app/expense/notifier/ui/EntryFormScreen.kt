@@ -129,6 +129,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this entry?") },
+            text = { draft?.let { Text((it.counterparty.ifBlank { "(no payee)" }) + " · " + it.amount + " THB") } },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -207,7 +208,7 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
     val groups: List<CategoryNode> = (loader.state as? Load.Ready)?.value.orEmpty().filter { direction == null || it.direction == direction }
     Labeled(label) { Box {
         OutlinedTextField(
-            value = if (value.isEmpty()) (if (allowAny) "Any category" else "No category") else Format.capFirst(value),
+            value = if (value.isEmpty()) (if (allowAny) "Any category" else "No category") else categoryLabel(groups, value),
             onValueChange = {}, readOnly = true, singleLine = true,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
             trailingIcon = { Icon24(Ic.Next, Tokens.Muted, 16.dp, Modifier.padding(end = 4.dp).rotate(90f)) },
@@ -257,4 +258,10 @@ fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit)
             )
         }
     }
+}
+
+/** "Food › Groceries" for a sub category, "Food" for a main one. */
+private fun categoryLabel(groups: List<CategoryNode>, value: String): String {
+    val parent = groups.firstOrNull { g -> g.children.any { it.equals(value, ignoreCase = true) } }
+    return if (parent != null) Format.capFirst(parent.name) + " › " + Format.capFirst(value) else Format.capFirst(value)
 }

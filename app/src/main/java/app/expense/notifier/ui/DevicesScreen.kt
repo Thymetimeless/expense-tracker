@@ -127,7 +127,7 @@ private fun AddApp(context: Context, onAdd: (String, String) -> Unit) {
     var manual by remember { mutableStateOf(false) }
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SelectField("Pick from this phone's apps", label.ifBlank { "Choose an app" }, apps.map { (name, p) -> (name to p) to "$name ($p)" }) { (name, p) ->
+            SearchableSelect("Pick from this phone's apps", label.ifBlank { "Choose an app" }, apps.map { (name, p) -> (name to p) to "$name ($p)" }) { (name, p) ->
                 pkg = p
                 label = name
             }

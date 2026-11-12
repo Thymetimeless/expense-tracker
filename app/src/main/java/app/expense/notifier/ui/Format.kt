@@ -48,6 +48,14 @@ object Format {
         return "$month ${iso.substring(8, 10).toInt()}"
     }
 
+    /** A readable name for where an entry came from: package names of the poller and the bank apps are not for people. */
+    fun sourceName(domain: String?): String? = when (domain) {
+        "line.kbank" -> "KBank Live"
+        "com.kasikorn.retail.mbanking.wap" -> "K PLUS"
+        "th.co.truemoney.wallet" -> "TrueMoney"
+        else -> domain
+    }
+
     /** First letter in capitals, the rest as it is: seeded lowercase and user-made category names then look alike. */
     fun capFirst(text: String?): String = text?.replaceFirstChar { it.uppercase() }.orEmpty()
 

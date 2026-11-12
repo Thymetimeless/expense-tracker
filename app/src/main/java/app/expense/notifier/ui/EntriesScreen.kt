@@ -74,7 +74,7 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
 
         (loader.state as? Load.Ready)?.value?.let { page ->
             MonthNav(Format.monthLabel(page.month), page.prevMonth, page.nextMonth, { month = page.prevMonth }, { page.nextMonth?.let { month = it } })
-            CurrencyNote()
+            CurrencyNote("Amounts in THB. Totals count confirmed entries only.")
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

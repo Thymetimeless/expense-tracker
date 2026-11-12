@@ -220,10 +220,10 @@ private fun ReadingForm(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Tokens.Card, RoundedCornerShape(12.dp)),
                 )
             }
-            if (reading.warnings.isNotEmpty() || reading.reason.isNotBlank()) {
-                Banner(
-                    (if (reading.warnings.isNotEmpty()) "Check these: " + reading.warnings.joinToString("; ") { it.trimEnd('.') } + ". " else "") + reading.reason,
-                )
+            if (reading.warnings.isNotEmpty()) {
+                Banner("Check these: " + reading.warnings.joinToString("; ") { it.trimEnd('.') } + ". " + reading.reason)
+            } else if (reading.reason.isNotBlank()) {
+                Text("Reader note: " + reading.reason, fontSize = 14.sp, color = Tokens.Muted)
             }
             error?.let { ErrorBox(it) }
             Panel {

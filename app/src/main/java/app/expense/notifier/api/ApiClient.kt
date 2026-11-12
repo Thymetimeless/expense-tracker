@@ -151,7 +151,8 @@ class ApiClient(private val session: Session) {
     private fun detail(status: Int, text: String): String = try {
         JSONObject(text).opt("detail").let { if (it is String) it else "The server did not accept that (HTTP $status)." }
     } catch (e: Exception) {
-        "The server answered HTTP $status."
+        // 502 to 504 come from the proxy in front of the tracker, when the tracker itself is not running.
+        if (status in 502..504) "The tracker is not answering (HTTP $status). Is the server running?" else "The server answered HTTP $status."
     }
 }
 
