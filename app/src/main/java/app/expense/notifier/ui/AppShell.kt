@@ -55,7 +55,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 
-private val MORE_PAGES = listOf("entries", "categories", "recurring", "devices", "import", "receipt")
+private val MORE_PAGES = listOf("entries", "categories", "recurring", "devices", "import", "receipt", "status")
 
 object Routes {
     const val HOME = "home"
@@ -119,6 +119,7 @@ fun AppShell(vm: AppViewModel, username: String) {
             }
             composable(Routes.STATS) { StatsScreen(vm) }
             composable(Routes.MORE) { MoreScreen(username, onOpen = { nav.navigate(it) }, onSignOut = vm::signOut) }
+            composable("status") { StatusScreen(vm) { nav.popBackStack() } }
             composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
             composable("recurring") { RecurringScreen(vm) { nav.popBackStack() } }
             composable("devices") { DevicesScreen(vm) { nav.popBackStack() } }
@@ -208,6 +209,7 @@ private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: ()
                     Triple(Ic.Import, "Import a statement" to "CSV, Excel or PDF statement", "import"),
                     Triple(Ic.Recurring, "Recurring entries" to "Rent, subscriptions, salary", "recurring"),
                     Triple(Ic.Phone, "Phone sync" to "Notifications and photo albums", "devices"),
+                    Triple(Ic.Review, "Status" to "Is everything working?", "status"),
                     Triple(Ic.Categories, "Categories" to "Add, rename, colour or hide", "categories"),
                 )
                 rows.forEachIndexed { i, (icon, text, path) ->

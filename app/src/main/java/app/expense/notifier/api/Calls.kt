@@ -46,6 +46,21 @@ fun ApiClient.deleteEntry(id: String) {
     delete("/api/entries/" + seg(id))
 }
 
+/** The tracker's own health report. Needs a sign-in. */
+fun ApiClient.statusReport(): StatusReport {
+    val o = get("/api/status")
+    return StatusReport(
+        o.str("started_at"), o.getString("worst"),
+        o.list("checks").map { StatusCheck(it.getString("name"), it.getString("level"), it.getString("detail")) },
+    )
+}
+
+/** One real call to the reader on the server; returns the server's own words about the result. */
+fun ApiClient.testReader(): String = post("/api/status/test-reader").getString("message")
+
+/** Answers without a sign-in: proves the server process is up and says when it started. */
+fun ApiClient.healthz(): String? = get("/healthz").str("started_at")
+
 fun ApiClient.review(): ReviewQueue = ReviewQueue.parse(get("/api/review"))
 
 fun ApiClient.confirm(id: String) {

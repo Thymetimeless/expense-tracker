@@ -260,3 +260,8 @@ data class EntryDraft(
 }
 
 data class AddResult(val duplicate: Boolean, val month: String)
+
+/** One line of the Status page. [level] is ok, warn, fail or info. */
+data class StatusCheck(val name: String, val level: String, val detail: String)
+
+data class StatusReport(val startedAt: String?, val worst: String, val checks: List<StatusCheck>)

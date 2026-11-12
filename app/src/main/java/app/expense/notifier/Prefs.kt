@@ -17,6 +17,11 @@ class Prefs(context: Context) {
         get() = prefs.getStringSet("albums", emptySet()) ?: emptySet()
         set(value) = prefs.edit().putStringSet("albums", HashSet(value)).apply()
 
+    /** When the tracker process last started, as the Status page saw it. A different value later means it restarted. */
+    var lastServerStart: String?
+        get() = prefs.getString("last_server_start", null)
+        set(value) = prefs.edit().putString("last_server_start", value).apply()
+
     /** Pictures added up to this time (Unix seconds) have been looked at. 0 means never scanned. */
     var lastPhotoScan: Long
         get() = prefs.getLong("last_photo_scan", 0L)
