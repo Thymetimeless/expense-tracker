@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
@@ -112,9 +112,19 @@ def warnings_of(extraction: dict) -> tuple[list[str], str]:
     return (parsed.warnings() if parsed else []), (parsed.reason if parsed else "")
 
 
+def card_wait_until(row: sqlite3.Row) -> str | None:
+    """While an expense from LINE or K PLUS waits for the bank's mail to say "transfer", when it gives up and
+    calls it a card payment (ISO time with offset); None when it is not waiting."""
+    if "card_check" not in row.keys() or row["card_check"] != "waiting" or not row["occurred_time"]:
+        return None
+    start = datetime.combine(datetime.fromisoformat(row["occurred_on"]).date(), datetime.strptime(row["occurred_time"], "%H:%M").time(), tzinfo=config.TZ)
+    return (start + timedelta(hours=config.card_hold_hours())).isoformat(timespec="minutes")
+
+
 def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
     keys = row.keys()
     return {
+        "card_wait_until": card_wait_until(row),
         "id": row["id"],
         "direction": row["direction"],
         "amount_minor": row["amount_minor"],

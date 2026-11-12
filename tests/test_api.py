@@ -221,3 +221,20 @@ def test_an_entry_lists_every_source_it_was_built_from(client, db_file):
     assert candidate["amount_minor"] == 24931 and candidate["counterparty"] == "Shop" and candidate["direction"] == "expense"
     assert candidate["sources"] == ["KBank Live (LINE)", "K PLUS email", "Slip photo"]
     assert headers  # signed in with a writer token
+
+
+def test_an_entry_waiting_for_the_bank_mail_says_until_when(client, db_file, monkeypatch):
+    from app import entries
+
+    monkeypatch.setenv("EXPENSE_CARD_HOLD_HOURS", "12")
+    sign_in(client)
+    conn = db.connect(db_file)
+    waiting = entries.add_entry(conn, 1, direction="expense", amount_minor=100, occurred_on=config.today(), status="pending_review")
+    conn.execute("UPDATE entries SET occurred_time = '14:36', card_check = 'waiting' WHERE id = ?", (waiting,))
+    done = entries.add_entry(conn, 1, direction="expense", amount_minor=200, occurred_on=config.today(), status="pending_review")
+    conn.execute("UPDATE entries SET occurred_time = '14:36', card_check = 'card' WHERE id = ?", (done,))
+    conn.commit()
+    conn.close()
+    got = client.get(f"/api/entries/{waiting}").json()["card_wait_until"]
+    assert got.endswith("+07:00") and got[11:16] == "02:36"  # 14:36 plus the 12-hour hold, next day
+    assert client.get(f"/api/entries/{done}").json()["card_wait_until"] is None
