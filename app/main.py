@@ -195,7 +195,7 @@ def search_entries(conn: sqlite3.Connection, user_id: int, start: str, end: str,
                 error = "Amount filters must be numbers like 120 or 45.50."
     rows = conn.execute(
         f"SELECT *, {SOURCE_SQL}, {entries.NOT_OFFSET} AS counts FROM entries WHERE {' AND '.join(where)} "
-        "ORDER BY occurred_on DESC, created_at DESC",
+        "ORDER BY occurred_on DESC, COALESCE(occurred_time, '00:00') DESC, created_at DESC",
         args,
     ).fetchall()
     return rows, error
@@ -277,7 +277,7 @@ def home_data(conn: sqlite3.Connection, user_id: int, month: str | None) -> dict
     ).fetchone()
     recent = conn.execute(
         f"SELECT *, {SOURCE_SQL} FROM entries WHERE user_id = ? AND status != 'rejected'{direction_sql} "
-        "AND occurred_on >= ? AND occurred_on < ? ORDER BY occurred_on DESC, created_at DESC LIMIT 6",
+        "AND occurred_on >= ? AND occurred_on < ? ORDER BY occurred_on DESC, COALESCE(occurred_time, '00:00') DESC, created_at DESC LIMIT 6",
         (user_id, start, end),
     ).fetchall()
     expense_change = round((totals["expense"] - prev_expense) * 100 / prev_expense, 1) if prev_expense else None
@@ -477,7 +477,7 @@ def review_items(conn: sqlite3.Connection, user_id: int):
         "FROM entries e LEFT JOIN source_items s ON s.id = e.source_item_id "
         "WHERE e.user_id = ? AND e.status = 'pending_review'"
         + (" AND e.direction = 'expense' " if expense_only(conn, user_id) else " ")
-        + "ORDER BY e.occurred_on DESC, e.created_at DESC",
+        + "ORDER BY e.occurred_on DESC, COALESCE(e.occurred_time, '00:00') DESC, e.created_at DESC",
         (user_id,),
     ).fetchall():
         similar = []

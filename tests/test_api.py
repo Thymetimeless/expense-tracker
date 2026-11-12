@@ -305,3 +305,21 @@ def test_expense_only_mode_hides_income_everywhere_and_switching_back_shows_it(c
     assert client.post("/api/mode", json={"mode": "both"}, headers=headers).status_code == 200
     back = client.get("/api/home").json()
     assert back["income"] == 90000 and client.get("/api/review").json()["pending"][0]["entry"]["direction"] == "income"
+
+
+def test_within_a_day_the_later_time_comes_first_whatever_the_arrival_order(client, db_file):
+    sign_in(client)
+    conn = db.connect(db_file)
+    uid = conn.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+    from app import entries
+
+    for name, hhmm in (("Evening", "18:30"), ("Morning", "09:05"), ("Noon", "12:00"), ("NoTime", None)):  # arrival order
+        entry_id = entries.add_entry(conn, uid, direction="expense", amount_minor=100, occurred_on=config.today(), counterparty=name,
+                                     status="pending_review")  # fmt: skip
+        conn.execute("UPDATE entries SET occurred_time = ? WHERE id = ?", (hhmm, entry_id))
+    conn.commit()
+    conn.close()
+    names = [r["counterparty"] for d in client.get("/api/entries").json()["days"] for r in d["rows"]]
+    assert names == ["Evening", "Noon", "Morning", "NoTime"]
+    assert [p["entry"]["counterparty"] for p in client.get("/api/review").json()["pending"]] == names
+    assert [r["counterparty"] for r in client.get("/api/home").json()["recent"]] == names
