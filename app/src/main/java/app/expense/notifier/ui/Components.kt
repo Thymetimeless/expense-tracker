@@ -220,6 +220,9 @@ fun Labeled(label: String, modifier: Modifier = Modifier, content: @Composable (
     }
 }
 
+/** True when the account tracks expenses only: screens leave out income, net, the income chip and the type switch. */
+val LocalExpenseOnly = androidx.compose.runtime.compositionLocalOf { false }
+
 /** A row of equal choices in one grey track; the chosen one is lifted. Used for Expense/Income and for the Stats period. */
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, colorOf: (T) -> Color = { Tokens.Accent }, onSelect: (T) -> Unit) {

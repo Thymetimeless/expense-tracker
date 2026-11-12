@@ -27,10 +27,20 @@ class PhotoFilterTest {
     }
 
     @Test
+    fun theMonthStartIsMidnightInBangkokOnTheFirst() {
+        val zone = java.time.ZoneId.of("Asia/Bangkok")
+        val first = java.time.ZonedDateTime.of(2026, 11, 1, 0, 0, 0, 0, zone).toEpochSecond()
+        val now = java.time.ZonedDateTime.of(2026, 11, 13, 12, 30, 0, 0, zone).toEpochSecond()
+        assertEquals(first, PhotoFilter.monthStartSec(now))
+        assertEquals(first, PhotoFilter.monthStartSec(first))
+    }
+
+    @Test
     fun picksTheNewestThirtyOfTheAllowedAlbumsAndNothingElse() {
         val many = (1L..40L).map { photo(id = it, added = it) } + photo(id = 99, album = "Camera", added = 500)
         val picked = PhotoFilter.pick(many, albums)
         assertEquals(PhotoFilter.BATCH_LIMIT, picked.size)
+        assertEquals(40, PhotoFilter.pick(many, albums, PhotoFilter.BACKFILL_LIMIT).size)  // the one-time scan is not cut at 30
         assertEquals(40L, picked.first().id)
         assertEquals(11L, picked.last().id)
         assertTrue(picked.none { it.album == "Camera" })

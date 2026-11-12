@@ -118,7 +118,7 @@ fun AppShell(vm: AppViewModel, username: String) {
                 EntriesScreen(vm, entry.arguments?.getString("month"), onOpenEntry = { nav.navigate("edit/$it") }, onBack = { nav.popBackStack() })
             }
             composable(Routes.STATS) { StatsScreen(vm) }
-            composable(Routes.MORE) { MoreScreen(username, onOpen = { nav.navigate(it) }, onSignOut = vm::signOut) }
+            composable(Routes.MORE) { MoreScreen(username, vm.expenseOnly, vm::switchTracking, onOpen = { nav.navigate(it) }, onSignOut = vm::signOut) }
             composable("status") { StatusScreen(vm) { nav.popBackStack() } }
             composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
             composable("recurring") { RecurringScreen(vm) { nav.popBackStack() } }
@@ -197,13 +197,15 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(
 }
 
 @Composable
-private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: () -> Unit) {
+private fun MoreScreen(username: String, expenseOnly: Boolean, onMode: (Boolean) -> Unit, onOpen: (String) -> Unit, onSignOut: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
+    var modeDialog by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("More", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Text, modifier = Modifier.padding(vertical = 8.dp))
         Surface(shape = RoundedCornerShape(16.dp), color = Tokens.Card, border = BorderStroke(1.dp, Tokens.Line)) {
             Column {
                 val rows = listOf(
+                    Triple(Ic.Stats, "Tracking" to (if (expenseOnly) "Expenses only" else "Income and expenses"), "mode"),
                     Triple(Ic.Entries, "All entries" to "Search and filter by month", "entries"),
                     Triple(Ic.Receipt, "Receipt photo" to "Read a receipt or payment slip", "receipt"),
                     Triple(Ic.Import, "Import a statement" to "CSV, Excel or PDF statement", "import"),
@@ -215,7 +217,7 @@ private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: ()
                 rows.forEachIndexed { i, (icon, text, path) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 72.dp).height(1.dp).background(Tokens.Line))
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onOpen(path) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { if (path == "mode") modeDialog = true else onOpen(path) }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -233,6 +235,27 @@ private fun MoreScreen(username: String, onOpen: (String) -> Unit, onSignOut: ()
         }
         Text("Signed in as $username", fontSize = 14.sp, color = Tokens.Muted, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
         AppButton("Log out", { confirm = true }, Modifier.fillMaxWidth(), kind = Kind.DangerOutline)
+    }
+    if (modeDialog) {
+        AlertDialog(
+            onDismissRequest = { modeDialog = false },
+            title = { Text("Tracking") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "Income and expenses", true to "Expenses only").forEach { (only, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onMode(only); modeDialog = false },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(selected = expenseOnly == only, onClick = null)
+                            Text(label, Modifier.padding(start = 12.dp))
+                        }
+                    }
+                    Text("With \"Expenses only\", income is still recorded but hidden everywhere. Switch back at any time to see it again.", fontSize = 13.sp, color = Tokens.Muted)
+                }
+            },
+            confirmButton = { TextButton(onClick = { modeDialog = false }) { Text("Close") } },
+        )
     }
     if (confirm) {
         AlertDialog(

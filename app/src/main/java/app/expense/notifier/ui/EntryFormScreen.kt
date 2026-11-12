@@ -168,6 +168,7 @@ fun ScreenHeader(title: String, onBack: () -> Unit) {
 /** Expense / Income switch: the chosen side is lifted and coloured red or green, like the website's. */
 @Composable
 fun DirectionSwitch(direction: String, onChange: (String) -> Unit) {
+    if (LocalExpenseOnly.current) return
     Segmented(listOf("expense" to "Expense", "income" to "Income"), direction, colorOf = { if (it == "income") Tokens.In else Tokens.Out }, onSelect = onChange)
 }
 

@@ -70,7 +70,7 @@ fun CategoriesScreen(vm: AppViewModel, onBack: () -> Unit) {
         HelpText("Each category has a colour that is used in the charts and lists. Hiding a category keeps old entries as they are and only removes it from the pickers.")
         problem?.let { ErrorBox(it) }
         LoadView(loader) { data ->
-            listOf("expense", "income").forEach { direction ->
+            (if (LocalExpenseOnly.current) listOf("expense") else listOf("expense", "income")).forEach { direction ->
                 val mine = data.groups.filter { it.direction == direction }
                 Panel {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -56,7 +56,7 @@ private fun Root(vm: AppViewModel) {
     when (val state = vm.auth) {
         AuthState.Checking -> Box(Modifier.fillMaxSize().background(Tokens.Bg), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         AuthState.SignedOut -> LoginScreen(vm.loginError, vm.busy, vm::signIn)
-        is AuthState.SignedIn -> AppShell(vm, state.username)
+        is AuthState.SignedIn -> androidx.compose.runtime.CompositionLocalProvider(app.expense.notifier.ui.LocalExpenseOnly provides vm.expenseOnly) { AppShell(vm, state.username) }
         is AuthState.Problem -> Column(
             Modifier.fillMaxSize().background(Tokens.Bg).safeDrawingPadding().padding(24.dp),
             verticalArrangement = Arrangement.Center,

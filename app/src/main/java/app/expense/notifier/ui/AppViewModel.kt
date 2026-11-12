@@ -31,6 +31,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var auth: AuthState by mutableStateOf(AuthState.Checking)
         private set
     var pendingCount by mutableIntStateOf(0)
+    /** True when the account tracks expenses only: every screen then leaves income out. */
+    var expenseOnly by mutableStateOf(false)
+        private set
     /** Goes up whenever something was changed, so open screens load again. */
     var dataVersion by mutableIntStateOf(0)
         private set
@@ -54,6 +57,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             auth = try {
                 val me = withContext(Dispatchers.IO) { api.me() }
                 pendingCount = me.pendingCount
+                expenseOnly = me.mode == "expense"
                 signedIn(me.username)
             } catch (e: ApiException) {
                 if (e.signedOut) AuthState.SignedOut else AuthState.Problem(e.message.orEmpty())
@@ -70,6 +74,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val name = withContext(Dispatchers.IO) { api.login(username.trim(), password) }
                 val me = withContext(Dispatchers.IO) { api.me() }
                 pendingCount = me.pendingCount
+                expenseOnly = me.mode == "expense"
                 auth = signedIn(name)
             } catch (e: ApiException) {
                 loginError = e.message
@@ -103,7 +108,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dataVersion++
         viewModelScope.launch {
             try {
-                pendingCount = withContext(Dispatchers.IO) { api.me().pendingCount }
+                val me = withContext(Dispatchers.IO) { api.me() }
+                pendingCount = me.pendingCount
+                expenseOnly = me.mode == "expense"
+            } catch (e: ApiException) {
+                if (e.signedOut) auth = AuthState.SignedOut
+            }
+        }
+    }
+
+    /** Switches the tracking mode on the server, then reloads every open screen. */
+    fun switchTracking(on: Boolean) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.setMode(if (on) "expense" else "both") }
+                expenseOnly = on
+                changed()
             } catch (e: ApiException) {
                 if (e.signedOut) auth = AuthState.SignedOut
             }

@@ -12,6 +12,14 @@ data class PhotoInfo(val id: Long, val album: String, val addedSec: Long)
 object PhotoFilter {
     const val BATCH_LIMIT = 30
     const val FIRST_RUN_DAYS = 7L
+    /** The one-time "since the 1st of this month" scan may send many more pictures than a normal scan. */
+    const val BACKFILL_LIMIT = 200
+
+    /** Unix seconds of the start (00:00, Asia/Bangkok) of the month that contains [nowSec]. */
+    fun monthStartSec(nowSec: Long): Long {
+        val zone = java.time.ZoneId.of("Asia/Bangkok")
+        return java.time.Instant.ofEpochSecond(nowSec).atZone(zone).toLocalDate().withDayOfMonth(1).atStartOfDay(zone).toEpochSecond()
+    }
 
     fun accepts(photo: PhotoInfo, albums: Set<String>): Boolean = photo.album in albums
 
@@ -20,8 +28,8 @@ object PhotoFilter {
         if (lastScanSec > 0) lastScanSec else nowSec - FIRST_RUN_DAYS * 86_400
 
     /** The pictures to send now: the newest [BATCH_LIMIT] that pass the filter, newest first. */
-    fun pick(found: List<PhotoInfo>, albums: Set<String>): List<PhotoInfo> =
-        found.filter { accepts(it, albums) }.sortedByDescending { it.addedSec }.take(BATCH_LIMIT)
+    fun pick(found: List<PhotoInfo>, albums: Set<String>, limit: Int = BATCH_LIMIT): List<PhotoInfo> =
+        found.filter { accepts(it, albums) }.sortedByDescending { it.addedSec }.take(limit)
 
     /** Everything up to this time has been looked at (sent or ruled out), so the next scan starts after it. */
     fun nextMark(found: List<PhotoInfo>, previous: Long): Long =

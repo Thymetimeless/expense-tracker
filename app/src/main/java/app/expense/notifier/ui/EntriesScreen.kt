@@ -90,7 +90,7 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("All", direction.isEmpty() && status.isEmpty()) { direction = ""; status = "" }
             Chip("Expense", direction == "expense") { direction = "expense"; status = "" }
-            Chip("Income", direction == "income") { direction = "income"; status = "" }
+            if (!LocalExpenseOnly.current) Chip("Income", direction == "income") { direction = "income"; status = "" }
             Chip("Review" + if (vm.pendingCount > 0) " (${vm.pendingCount})" else "", status == "pending_review") { status = "pending_review"; direction = "" }
         }
 
@@ -135,9 +135,9 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
                 Panel(padding = 14) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SummaryCell("INCOME", Format.minor(page.income), Tokens.In, Modifier.weight(1f))
+                            if (!LocalExpenseOnly.current) SummaryCell("INCOME", Format.minor(page.income), Tokens.In, Modifier.weight(1f))
                             SummaryCell("EXPENSE", Format.minor(page.expense), Tokens.Out, Modifier.weight(1f))
-                            SummaryCell("NET", Format.minor(page.net), Tokens.Text, Modifier.weight(1f))
+                            if (!LocalExpenseOnly.current) SummaryCell("NET", Format.minor(page.net), Tokens.Text, Modifier.weight(1f))
                         }
                         Text("${page.count} ${if (page.count == 1) "entry" else "entries"}", fontSize = 13.sp, color = Tokens.Muted)
                     }

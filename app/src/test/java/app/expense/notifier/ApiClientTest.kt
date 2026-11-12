@@ -91,6 +91,21 @@ class ApiClientTest {
     }
 
     @Test
+    fun meCarriesTheTrackingModeAndItCanBeChanged() {
+        cookie = "et_session=abc"
+        val api = client { seen ->
+            if (seen.path == "/api/me") Reply(200, json("""{"username":"alice","csrf":"tok-1","pending_count":2,"mode":"expense"}"""))
+            else Reply(200, json("""{"mode":"both"}"""))
+        }
+        assertEquals("expense", api.me().mode)
+        api.setMode("both")
+        val change = server!!.requests.last()
+        assertEquals("/api/mode", change.path)
+        assertEquals("tok-1", change.headers["x-csrf"])
+        assertEquals("both", org.json.JSONObject(change.body).getString("mode"))
+    }
+
+    @Test
     fun changesCarryTheTokenFromMe() {
         cookie = "et_session=abc"
         val api = client { seen ->

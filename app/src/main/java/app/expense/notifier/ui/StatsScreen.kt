@@ -50,13 +50,13 @@ fun StatsScreen(vm: AppViewModel) {
             Text("Amounts in THB. Only confirmed entries are counted.", fontSize = 12.sp, color = Tokens.Muted)
             Segmented(listOf(1 to "Month", 3 to "3 months", 12 to "12 months"), span) { span = it }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Kpi("Income", Format.minor(s.income), "", Tokens.In, Modifier.weight(1f), compact = true)
+                if (!LocalExpenseOnly.current) Kpi("Income", Format.minor(s.income), "", Tokens.In, Modifier.weight(1f), compact = true)
                 Kpi("Expense", Format.minor(s.expense), "", Tokens.Out, Modifier.weight(1f), compact = true)
             }
-            Kpi("Net", Format.minor(s.net), if (s.income > 0) "${s.net * 100 / s.income}% of income kept" else "No income yet", Tokens.Text)
+            if (!LocalExpenseOnly.current) Kpi("Net", Format.minor(s.net), if (s.income > 0) "${s.net * 100 / s.income}% of income kept" else "No income yet", Tokens.Text)
 
             BreakdownPanel("Expenses by category", s.expenseBreakdown)
-            BreakdownPanel("Income by category", s.incomeBreakdown)
+            if (!LocalExpenseOnly.current) BreakdownPanel("Income by category", s.incomeBreakdown)
 
             Panel {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -77,7 +77,7 @@ fun StatsScreen(vm: AppViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle("Last 12 months")
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Legend(Tokens.In, "Income")
+                        if (!LocalExpenseOnly.current) Legend(Tokens.In, "Income")
                         Legend(Tokens.Out, "Expense")
                     }
                     YearBars(s.months)

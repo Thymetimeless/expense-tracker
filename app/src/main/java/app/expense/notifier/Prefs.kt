@@ -27,6 +27,11 @@ class Prefs(context: Context) {
         get() = prefs.getLong("last_photo_scan", 0L)
         set(value) = prefs.edit().putLong("last_photo_scan", value).apply()
 
+    /** True for the one scan started by "Read photos since the 1st of this month": it may send up to 200 pictures. */
+    var photoBackfill: Boolean
+        get() = prefs.getBoolean("photo_backfill", false)
+        set(value) = prefs.edit().putBoolean("photo_backfill", value).apply()
+
     /** True after the server refused the session cookie (expired or signed out), until a request works again. */
     var authFailed: Boolean
         get() = prefs.getBoolean("auth_failed", false)

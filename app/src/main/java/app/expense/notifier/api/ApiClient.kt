@@ -30,7 +30,12 @@ class ApiClient(private val session: Session) {
     fun me(): Me {
         val reply = get("/api/me")
         csrf = reply.getString("csrf")
-        return Me(reply.getString("username"), reply.getInt("pending_count"))
+        return Me(reply.getString("username"), reply.getInt("pending_count"), reply.optString("mode", "both"))
+    }
+
+    /** Switches this account between "both" (income and expenses) and "expense" (income is kept but hidden). */
+    fun setMode(mode: String) {
+        post("/api/mode", JSONObject().put("mode", mode))
     }
 
     fun logout() {
@@ -156,4 +161,4 @@ class ApiClient(private val session: Session) {
     }
 }
 
-data class Me(val username: String, val pendingCount: Int)
+data class Me(val username: String, val pendingCount: Int, val mode: String = "both")

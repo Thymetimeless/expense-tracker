@@ -88,8 +88,9 @@ private fun HomeBody(
 
     h.mailProblems.takeIf { it.isNotEmpty() }?.let { ErrorBox("Mail sync problem\n" + it.joinToString("\n")) }
 
+    val only = LocalExpenseOnly.current
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Kpi("INCOME", Format.minor(h.income), "${h.incomeCount} ${if (h.incomeCount == 1) "entry" else "entries"}", Tokens.In, Modifier.weight(1f))
+        if (!only) Kpi("INCOME", Format.minor(h.income), "${h.incomeCount} ${if (h.incomeCount == 1) "entry" else "entries"}", Tokens.In, Modifier.weight(1f))
         val change = h.expenseChange
         Kpi(
             "EXPENSE", Format.minor(h.expense),
@@ -97,8 +98,9 @@ private fun HomeBody(
             Tokens.Out, Modifier.weight(1f),
             noteColor = if (change == null) Tokens.Muted else if (change > 0) Tokens.Out else Tokens.In,
         )
+        if (only) Kpi("SPENT TODAY", Format.minor(h.spentToday), "${h.spentTodayCount} confirmed", Tokens.Text, Modifier.weight(1f))
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (!only) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Kpi("NET", Format.minor(h.net), h.kept?.let { "$it% of income kept" } ?: "No income yet", Tokens.Text, Modifier.weight(1f))
         Kpi("SPENT TODAY", Format.minor(h.spentToday), "${h.spentTodayCount} confirmed", Tokens.Text, Modifier.weight(1f))
     }

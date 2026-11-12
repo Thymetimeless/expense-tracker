@@ -37,7 +37,9 @@ object PhotoSync {
         val nowSec = System.currentTimeMillis() / 1000
         val found = Gallery.find(context, PhotoFilter.sinceSec(prefs.lastPhotoScan, nowSec))
         val queue = Queue(context, "photos.db")
-        PhotoFilter.pick(found, albums).forEach { queue.add(PhotoJob(it.id, it.album, it.addedSec).toJson()) }
+        val limit = if (prefs.photoBackfill) PhotoFilter.BACKFILL_LIMIT else PhotoFilter.BATCH_LIMIT
+        PhotoFilter.pick(found, albums, limit).forEach { queue.add(PhotoJob(it.id, it.album, it.addedSec).toJson()) }
+        prefs.photoBackfill = false
         prefs.lastPhotoScan = PhotoFilter.nextMark(found, prefs.lastPhotoScan)
         val uploader = PhotoUploader(Auth.session())
         return Drainer(store = queue, send = { send(context, uploader, it) }).run()
