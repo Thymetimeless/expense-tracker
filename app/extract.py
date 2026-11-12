@@ -238,6 +238,8 @@ class AgyExtractor:
     def image_prompt(self, today: date) -> str:
         return self.build_prompt(
             "Extract the personal finance record from the image receipt.jpg in the current directory. "
+            "Open it with your file-reading tool (read_file) and answer from what you see; do not run any shell command "
+            "(headless mode cannot approve one). "
             f"Channel: receipt. Today is {today.isoformat()} (Asia/Bangkok). Use no other file."
         )
 

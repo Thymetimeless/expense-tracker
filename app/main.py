@@ -1271,6 +1271,7 @@ def create_app(
                     taken_at=notify.parse_time(taken_at), today=config.today(), categorizer=categorizer,
                 )  # fmt: skip
             except extract.ExtractionError as exc:
+                logging.getLogger("expense.photos").warning("photo not read: %s", exc)  # the message is safe to show
                 return JSONResponse({"error": str(exc)}, status_code=502)
             except Exception:
                 logging.getLogger("expense.photos").exception("photo processing failed")
