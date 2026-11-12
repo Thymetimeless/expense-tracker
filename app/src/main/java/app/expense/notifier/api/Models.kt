@@ -25,6 +25,7 @@ data class Entry(
     val possibleDuplicate: Boolean,
     val offset: Boolean,
     val categoryColor: String? = null,
+    val cardWaitUntil: String? = null,
 ) {
     val pending: Boolean get() = status == "pending_review"
     val income: Boolean get() = direction == "income"
@@ -44,6 +45,7 @@ data class Entry(
             possibleDuplicate = o.optBoolean("possible_duplicate"),
             offset = o.optBoolean("offset"),
             categoryColor = o.str("category_color"),
+            cardWaitUntil = o.str("card_wait_until"),
         )
     }
 }

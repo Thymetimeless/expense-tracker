@@ -99,6 +99,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                     }
                                 }
                                 if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
+                                e.cardWaitUntil?.let { Row { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) } }
                             }
                         }
                         if (item.similar.isNotEmpty()) {

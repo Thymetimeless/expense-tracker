@@ -330,6 +330,8 @@ fun EntryRow(
                     if (e.categorySuggested) Badge("Suggested", Tokens.AccentSoft, Tokens.Accent)
                     if (e.pending) Badge("Needs review", Tokens.WarnSoft, Tokens.Warn)
                     if (e.offset) Badge("Offset", Tokens.AccentSoft, Tokens.Accent)
+                    // Waiting for the bank's mail: until then the app cannot tell a transfer from a card payment.
+                    e.cardWaitUntil?.let { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) }
                 }
                 if (!e.note.isNullOrBlank()) Text(e.note, fontSize = 14.sp, color = Tokens.Muted)
             }
