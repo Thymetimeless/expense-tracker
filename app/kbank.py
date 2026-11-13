@@ -144,7 +144,7 @@ def find_movement(
     if at is None:
         return None
     rows = conn.execute(
-        "SELECT payment, id, occurred_on, occurred_time, card_check, counterparty, note, txn_ref FROM entries "
+        "SELECT payment, payment_owner, id, occurred_on, occurred_time, card_check, counterparty, note, txn_ref FROM entries "
         "WHERE user_id = ? AND direction = ? AND amount_minor = ? AND status != 'rejected' "
         "AND occurred_time IS NOT NULL AND occurred_on BETWEEN ? AND ? ORDER BY created_at",
         (user_id, direction, amount_minor, (at.date() - timedelta(days=1)).isoformat(),
@@ -186,7 +186,7 @@ def absorb(conn: sqlite3.Connection, row: sqlite3.Row, found, hhmm: str | None, 
             sets.append("note = ?"), values.append(found.description)
         elif note == CARD_NOTE:
             sets.append("note = ?"), values.append(f"{CARD_NOTE} - {found.description}")
-    if getattr(found, "payment", None) and not row["payment"]:
+    if getattr(found, "payment", None) and not row["payment"] and not row["payment_owner"]:
         sets.append("payment = ?"), values.append(found.payment)  # what the receipt prints wins over any guess
     ref = normalize_txn_ref(found.transaction_ref)
     if ref and not row["txn_ref"]:
@@ -215,7 +215,7 @@ def settle_waiting(conn: sqlite3.Connection, now: datetime | None = None, hold_h
     now = now or datetime.now(config.TZ)
     limit = timedelta(hours=config.card_hold_hours() if hold_hours is None else hold_hours)
     done = 0
-    for row in conn.execute("SELECT id, occurred_on, occurred_time, note FROM entries WHERE card_check = 'waiting'").fetchall():
+    for row in conn.execute("SELECT id, occurred_on, occurred_time, note FROM entries WHERE card_check = 'waiting' AND NOT payment_owner").fetchall():
         if has_slip(conn, row["id"]):
             conn.execute("UPDATE entries SET card_check = 'transfer', updated_at = ? WHERE id = ?", (now_iso(), row["id"]))
             continue

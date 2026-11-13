@@ -13,12 +13,22 @@ object Format {
         return sign + String.format(Locale.US, "%,d", abs / 100) + "." + (abs % 100).toString().padStart(2, '0')
     }
 
-    /** "MON 9 NOV", with "TODAY · " in front for today: the heading above one day's entries. */
-    fun dayHeader(iso: String, today: String): String {
+    /** "9 Nov 26": the heading above one day's entries, as the K PLUS app writes it. */
+    fun dayHeader(iso: String): String {
         val date = java.time.LocalDate.parse(iso)
-        val day = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
-        val label = "$day ${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
-        return (if (iso == today) "Today · $label" else label).uppercase(Locale.US)
+        return "${date.dayOfMonth} ${MONTHS[date.monthValue - 1]} ${iso.substring(2, 4)}"
+    }
+
+    /** "2026-11" as "November 2026": one choice of the Period list. */
+    fun longMonth(month: String): String = runCatching {
+        java.time.YearMonth.parse(month).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
+    }.getOrDefault(month)
+
+    /** The months of the Period list, newest first: [current] back two years, and further back to [selected] if older. */
+    fun periodMonths(current: String, selected: String): List<String> {
+        val now = java.time.YearMonth.parse(current)
+        val oldest = minOf(now.minusMonths(23), runCatching { java.time.YearMonth.parse(selected) }.getOrDefault(now))
+        return generateSequence(now) { it.minusMonths(1) }.takeWhile { it >= oldest }.map { it.toString() }.toList()
     }
 
     /** Today as YYYY-MM-DD, on this phone's clock. */

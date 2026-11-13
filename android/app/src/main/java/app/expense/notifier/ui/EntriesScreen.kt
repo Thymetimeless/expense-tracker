@@ -72,8 +72,10 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
         ScreenHeader("Entries", onBack)
         problem?.let { ErrorBox(it) }
 
+        // The month comes first, picked from a list like the bank app's Period.
         (loader.state as? Load.Ready)?.value?.let { page ->
-            MonthNav(Format.monthLabel(page.month), page.prevMonth, page.nextMonth, { month = page.prevMonth }, { page.nextMonth?.let { month = it } })
+            val current = remember { Format.today().substring(0, 7) }
+            SelectField("Period", Format.longMonth(page.month), Format.periodMonths(current, page.month).map { it to Format.longMonth(it) }) { month = it }
             CurrencyNote("Amounts in THB. Totals count confirmed entries only.")
         }
 
@@ -144,9 +146,11 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
                 }
                 if (page.days.isEmpty()) Text("No entries this month.", color = Tokens.Muted)
                 page.days.forEach { day ->
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp, end = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        val label = Format.dayHeader(day.date, today)
-                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Muted)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp, end = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(Format.dayHeader(day.date), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Text)
                         if (day.spent > 0) Text("-" + Format.minor(day.spent), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tokens.Out)
                     }
                     Panel {

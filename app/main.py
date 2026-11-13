@@ -348,14 +348,25 @@ def editable_entry(conn: sqlite3.Connection, user_id: int, entry_id: str) -> sql
     return row
 
 
+def shown_payment(row: sqlite3.Row) -> str | None:
+    """How the app labels an entry's payment: what the receipt or the owner says, else the bank check's card or transfer.
+    Once the owner picked it by hand, only their pick counts (so "Not set" shows nothing)."""
+    payment = row["payment"] if row["payment_owner"] else row["payment"] or row["card_check"]
+    return {"qr": "transfer"}.get(payment, payment) if payment in entries.PAYMENTS else None
+
+
 def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sqlite3.Row, clean: dict, values: dict) -> None:
     """Save an edited entry (already validated). Commits."""
     date_changed = clean["when"].isoformat() != row["occurred_on"]
     category_id, category_name = categories.resolve(conn, user_id, clean["direction"], values["category"])
+    payment, payment_owner = row["payment"], row["payment_owner"]
+    # The website's form has no "Paid by" field, so only a form that sends one can change it.
+    if "payment" in values and clean.get("payment") != shown_payment(row):
+        payment, payment_owner = clean.get("payment"), 1  # the owner's pick wins over the bank check from now on
     conn.execute(
         "UPDATE entries SET direction = ?, amount_minor = ?, occurred_on = ?, "
         "occurred_on_estimated = CASE WHEN ? THEN 0 ELSE occurred_on_estimated END, "
-        "counterparty = ?, category = ?, category_id = ?, note = ?, payment = ?, updated_at = ? WHERE id = ?",
+        "counterparty = ?, category = ?, category_id = ?, note = ?, payment = ?, payment_owner = ?, updated_at = ? WHERE id = ?",
         (
             clean["direction"],
             clean["minor"],
@@ -365,7 +376,8 @@ def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sql
             category_name,
             category_id,
             values["note"] or None,
-            clean.get("payment"),
+            payment,
+            payment_owner,
             _now_iso(),
             entry_id,
         ),

@@ -54,6 +54,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.launch
 
 private val MORE_PAGES = listOf("entries", "categories", "recurring", "devices", "import", "receipt", "status")
 
@@ -233,6 +234,7 @@ private fun MoreScreen(username: String, expenseOnly: Boolean, onMode: (Boolean)
                 }
             }
         }
+        AppUpdateRow()
         Text("Signed in as $username", fontSize = 14.sp, color = Tokens.Muted, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
         AppButton("Log out", { confirm = true }, Modifier.fillMaxWidth(), kind = Kind.DangerOutline)
     }
@@ -265,5 +267,61 @@ private fun MoreScreen(username: String, expenseOnly: Boolean, onMode: (Boolean)
             confirmButton = { Button(onClick = { confirm = false; onSignOut() }) { Text("Log out") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * The installed version and, on tap, a check with the server: a newer release is downloaded and Android asks to
+ * install it (the same path as the update notification), so a new version never needs an APK copied to the phone.
+ */
+@Composable
+private fun AppUpdateRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val installed = remember { app.expense.notifier.Installer.installedVersionCode(context) }
+    var ready by remember { mutableStateOf(app.expense.notifier.Prefs(context).availableUpdate?.takeIf { it.versionCode > installed }) }
+    var checking by remember { mutableStateOf(false) }
+    fun toast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+    fun install() = context.startActivity(android.content.Intent(context, app.expense.notifier.UpdateActivity::class.java))
+    Surface(Modifier.padding(top = 16.dp), shape = RoundedCornerShape(16.dp), color = Tokens.Card, border = BorderStroke(1.dp, Tokens.Line)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(enabled = !checking) {
+                if (ready != null) return@clickable install()
+                checking = true
+                scope.launch {
+                    val check = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        app.expense.notifier.UpdateClient(app.expense.notifier.Auth.session()).check(installed)
+                    }
+                    checking = false
+                    when (check) {
+                        is app.expense.notifier.UpdateCheck.Available -> {
+                            app.expense.notifier.Prefs(context).availableUpdate = check.info
+                            ready = check.info
+                            install()
+                        }
+                        app.expense.notifier.UpdateCheck.UpToDate -> toast("You have the newest version.")
+                        else -> toast("Could not reach the server. Try again later.")
+                    }
+                }
+            }.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(44.dp).background(Tokens.AccentSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Icon24(Ic.Import, Tokens.Accent)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(if (ready != null) "Update to ${ready!!.versionName}" else "App update", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                Text(
+                    when {
+                        checking -> "Checking..."
+                        ready != null -> "Tap to download and install"
+                        else -> "Version ${app.expense.notifier.BuildConfig.VERSION_NAME} · tap to check for a new one"
+                    },
+                    fontSize = 13.sp, color = Tokens.Muted,
+                )
+            }
+            Icon24(Ic.Next, Tokens.Muted, 16.dp)
+        }
     }
 }

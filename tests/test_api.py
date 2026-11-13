@@ -325,6 +325,33 @@ def test_within_a_day_the_later_time_comes_first_whatever_the_arrival_order(clie
     assert [r["counterparty"] for r in client.get("/api/home").json()["recent"]] == names
 
 
+def test_paid_by_picked_by_hand_beats_the_bank_check(client, db_file):
+    from app import entries, kbank
+
+    headers = sign_in(client)
+    conn = db.connect(db_file)
+    today = config.today()
+    waiting = entries.add_entry(conn, 1, direction="expense", amount_minor=24550, occurred_on=today, counterparty="Cafe")
+    shown = entries.add_entry(conn, 1, direction="expense", amount_minor=24550, occurred_on=today, counterparty="Cafe")
+    conn.execute("UPDATE entries SET occurred_time = '00:00', card_check = 'waiting' WHERE id = ?", (waiting,))
+    conn.execute("UPDATE entries SET occurred_time = '00:00', card_check = 'transfer' WHERE id = ?", (shown,))
+    conn.commit()
+
+    # Saving other fields with Paid by left as shown changes nothing about the payment.
+    kept = client.put(f"/api/entries/{waiting}", json=entry(note="lunch", payment=""), headers=headers).json()
+    assert (kept["card_check"], kept["card_wait_until"] is not None) == ("waiting", True)
+    assert client.put(f"/api/entries/{shown}", json=entry(payment="transfer"), headers=headers).json()["card_check"] == "transfer"
+
+    # Picking by hand during the wait stops the countdown; the sweep leaves the entry alone.
+    picked = client.put(f"/api/entries/{waiting}", json=entry(payment="cash"), headers=headers).json()
+    assert (picked["payment"], picked["card_check"], picked["card_wait_until"]) == ("cash", None, None)
+    assert kbank.settle_waiting(conn, hold_hours=0) == 0
+    # "Not set" over a bank-found transfer shows nothing.
+    cleared = client.put(f"/api/entries/{shown}", json=entry(payment=""), headers=headers).json()
+    assert (cleared["payment"], cleared["card_check"]) == (None, None)
+    conn.close()
+
+
 def test_the_owner_can_set_how_an_entry_was_paid(client):
     headers = sign_in(client)
     assert client.post("/api/entries", json=entry(payment="cash"), headers=headers).status_code == 200

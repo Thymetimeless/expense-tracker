@@ -37,8 +37,11 @@ class FormatTest {
 
     @Test
     fun dayHeadings() {
-        assertEquals("MON 9 NOV", Format.dayHeader("2026-11-09", "2026-11-10"))
-        assertEquals("TODAY · TUE 10 NOV", Format.dayHeader("2026-11-10", "2026-11-10"))
+        assertEquals("9 Nov 26", Format.dayHeader("2026-11-09"))
+        assertEquals("November 2026", Format.longMonth("2026-11"))
+        assertEquals(listOf("2026-11", "2026-10"), Format.periodMonths("2026-11", "2026-11").take(2))
+        assertEquals(24, Format.periodMonths("2026-11", "2026-11").size)
+        assertEquals("2023-01", Format.periodMonths("2026-11", "2023-01").last())
     }
 
     @Test

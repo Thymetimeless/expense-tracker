@@ -79,7 +79,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 val full = vm.call { entryDetail(entryId!!) }
                 detail = full
                 val e = full.entry
-                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty(), e.payment.orEmpty())
+                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty(), (e.payment ?: e.cardCheck?.takeIf { it == "card" || it == "transfer" }).orEmpty())
             } catch (e: ApiException) {
                 loadError = e.message
             }
