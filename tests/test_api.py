@@ -362,3 +362,12 @@ def test_the_owner_can_set_how_an_entry_was_paid(client):
     assert changed["payment"] == "transfer"  # scan-to-pay and a bank transfer are one kind
     cleared = client.put(f"/api/entries/{row['id']}", json=entry(payment=""), headers=headers).json()
     assert cleared["payment"] is None
+
+
+def test_entries_list_the_months_that_have_entries(client):
+    headers = sign_in(client)
+    assert client.get("/api/entries").json()["months"] == []
+    client.post("/api/entries", json=entry(occurred_on="2026-09-03"), headers=headers)
+    client.post("/api/entries", json=entry(), headers=headers)
+    client.post("/api/entries", json=entry(occurred_on="2026-09-20"), headers=headers)
+    assert client.get("/api/entries").json()["months"] == [config.today().strftime("%Y-%m"), "2026-09"]

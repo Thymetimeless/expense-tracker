@@ -89,13 +89,15 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                 // The amount sits beside the name so the lines below get the full width (a 28-character reference fits).
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(Format.payeeName(e.counterparty, e.cardCheck), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
-                                    AmountWithPayment(e)
+                                    Amount(e)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                MetaWithPayment(e) {
                                     Text(Format.dayAndTime(e.occurredOn, today, e.time), fontSize = 14.sp, color = Tokens.Muted)
                                     e.category?.let {
-                                        ColorDot(e.categoryColor, 10.dp)
-                                        Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            ColorDot(e.categoryColor, 10.dp)
+                                            Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
+                                        }
                                     }
                                 }
                                 EntryNote(e.note)

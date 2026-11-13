@@ -24,12 +24,9 @@ object Format {
         java.time.YearMonth.parse(month).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
     }.getOrDefault(month)
 
-    /** The months of the Period list, newest first: [current] back two years, and further back to [selected] if older. */
-    fun periodMonths(current: String, selected: String): List<String> {
-        val now = java.time.YearMonth.parse(current)
-        val oldest = minOf(now.minusMonths(23), runCatching { java.time.YearMonth.parse(selected) }.getOrDefault(now))
-        return generateSequence(now) { it.minusMonths(1) }.takeWhile { it >= oldest }.map { it.toString() }.toList()
-    }
+    /** The Period list, newest first: the months that hold entries, plus [selected] so the field can show it. */
+    fun periodMonths(months: List<String>, selected: String): List<String> =
+        if (selected in months) months else (months + selected).sortedDescending()
 
     /** Today as YYYY-MM-DD, on this phone's clock. */
     fun today(): String = java.time.LocalDate.now().toString()

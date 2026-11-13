@@ -74,8 +74,7 @@ fun EntriesScreen(vm: AppViewModel, startMonth: String?, onOpenEntry: (String) -
 
         // The month comes first, picked from a list like the bank app's Period.
         (loader.state as? Load.Ready)?.value?.let { page ->
-            val current = remember { Format.today().substring(0, 7) }
-            SelectField("Period", Format.longMonth(page.month), Format.periodMonths(current, page.month).map { it to Format.longMonth(it) }) { month = it }
+            SelectField("Period", Format.longMonth(page.month), Format.periodMonths(page.months, page.month).map { it to Format.longMonth(it) }) { month = it }
             CurrencyNote("Amounts in THB. Totals count confirmed entries only.")
         }
 

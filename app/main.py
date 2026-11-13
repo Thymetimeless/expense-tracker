@@ -241,10 +241,16 @@ def entries_listing(
         days[-1]["rows"].append(r)
         if r["status"] == "confirmed" and r["counts"] and r["direction"] == "expense":
             days[-1]["spent"] += r["amount_minor"]
+    only = " AND direction = 'expense'" if expense_only(conn, user_id) else ""
+    months = [r[0] for r in conn.execute(
+        "SELECT DISTINCT substr(occurred_on, 1, 7) FROM entries WHERE user_id = ? AND status != 'rejected'" + only + " ORDER BY 1 DESC",
+        (user_id,),
+    )]  # fmt: skip
     return {
         "days": days,
         "count": len(rows),
         "month": selected,
+        "months": months,  # months that hold entries, newest first: the app's Period list
         "prev_month": _shift_month(selected, -1),
         "next_month": _shift_month(selected, 1) if selected < current else None,
         "income": income,

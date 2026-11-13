@@ -152,6 +152,7 @@ data class EntriesPage(
     val count: Int,
     val days: List<Day>,
     val filterError: String?,
+    val months: List<String> = emptyList(),
 ) {
     companion object {
         fun parse(o: JSONObject) = EntriesPage(
@@ -164,6 +165,7 @@ data class EntriesPage(
             count = o.getInt("count"),
             days = o.list("days").map { d -> Day(d.getString("date"), d.getLong("spent"), d.list("rows").map(Entry::parse)) },
             filterError = o.str("filter_error"),
+            months = o.optJSONArray("months")?.strings().orEmpty(),
         )
     }
 }

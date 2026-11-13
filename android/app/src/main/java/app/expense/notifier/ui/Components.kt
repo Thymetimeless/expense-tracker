@@ -223,11 +223,21 @@ fun Labeled(label: String, modifier: Modifier = Modifier, content: @Composable (
 /** True when the account tracks expenses only: screens leave out income, net, the income chip and the type switch. */
 val LocalExpenseOnly = androidx.compose.runtime.compositionLocalOf { false }
 
-/** The amount with, under it, how the entry was paid: Card payment in blue, Cash in green, Transfer in purple. */
+/** The signed amount, red for an expense and green for income. */
 @Composable
-fun AmountWithPayment(e: Entry) {
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+fun Amount(e: Entry) {
+    Text(Format.signed(e.direction, e.amountMinor), fontWeight = FontWeight.SemiBold, color = if (e.income) Tokens.In else Tokens.Out)
+}
+
+/**
+ * The time line of a row with, at its right end under the amount, how the entry was paid: Card payment in blue, Cash in
+ * green, Transfer in purple. On the same line as the time, so the label adds no empty band under the payee.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MetaWithPayment(e: Entry, meta: @Composable () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { meta() }
         Format.paymentLabel(e.payment, e.cardCheck)?.let { label ->
             val color = when (label) {
                 "Cash" -> Tokens.In
@@ -361,9 +371,9 @@ fun EntryRow(
                         fontWeight = if (e.counterparty == null) FontWeight.Medium else FontWeight.SemiBold,
                         color = if (e.counterparty == null) Tokens.Muted else Tokens.Text,
                     )
-                    AmountWithPayment(e)
+                    Amount(e)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                MetaWithPayment(e) {
                     Format.dayAndTime(e.occurredOn, today, e.time, showDate).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 14.sp, color = Tokens.Muted) }
                     e.category?.let {
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
