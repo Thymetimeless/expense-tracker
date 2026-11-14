@@ -88,7 +88,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 // The amount sits beside the name so the lines below get the full width (a 28-character reference fits).
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(Format.payeeName(e.counterparty, e.cardCheck), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                                    Text(Format.payeeName(e.counterparty, e.cardCheck, e.payment), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
                                     Amount(e)
                                 }
                                 MetaWithPayment(e) {
@@ -171,7 +171,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
     if (askAll > 0) ConfirmAllDialog(askAll, onYes = { askAll = 0; act { vm.call { confirmAll() } } }, onNo = { askAll = 0 }, skipped = askSkipped)
 
     merging?.let { (item, other) ->
-        val mine = Format.payeeName(item.entry.counterparty, item.entry.cardCheck)
+        val mine = Format.payeeName(item.entry.counterparty, item.entry.cardCheck, item.entry.payment)
         AlertDialog(
             onDismissRequest = { merging = null },
             title = { Text("Same payment?") },
@@ -191,7 +191,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
         AlertDialog(
             onDismissRequest = { rejecting = null },
             title = { Text("Reject this entry?") },
-            text = { Text(Format.payeeName(item.entry.counterparty, item.entry.cardCheck) + " · " + Format.signed(item.entry.direction, item.entry.amountMinor)) },
+            text = { Text(Format.payeeName(item.entry.counterparty, item.entry.cardCheck, item.entry.payment) + " · " + Format.signed(item.entry.direction, item.entry.amountMinor)) },
             confirmButton = { TextButton(onClick = { rejecting = null; act { vm.call { reject(item.entry.id) } } }) { Text("Reject", color = Tokens.Out) } },
             dismissButton = { TextButton(onClick = { rejecting = null }) { Text("Cancel") } },
         )

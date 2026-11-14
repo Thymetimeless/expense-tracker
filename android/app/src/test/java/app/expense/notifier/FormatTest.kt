@@ -94,6 +94,8 @@ class FormatTest {
         assertEquals("Card payment", Format.payeeName(null, "card"))
         assertEquals("Unknown payee", Format.payeeName(null, "waiting"))
         assertEquals("Unknown payee", Format.payeeName(null, null))
+        assertEquals("Card payment", Format.payeeName(null, null, "card"))  // the owner or the receipt says card
+        assertEquals("Unknown payee", Format.payeeName(null, "card", "cash"))  // the owner's pick wins over the bank check
     }
 
     @Test

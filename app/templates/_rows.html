@@ -4,7 +4,7 @@
 <div class="row entry">
   <span class="avatar" aria-hidden="true">{{ e.counterparty|initial }}</span>
   <span class="main">
-    <a class="who{{ '' if e.counterparty else ' muted' }}" href="/entries/{{ e.id }}/edit">{{ e.counterparty or ('Card payment' if e.card_check == 'card' else 'Unknown payee') }}</a>
+    <a class="who{{ '' if e.counterparty else ' muted' }}" href="/entries/{{ e.id }}/edit">{{ e.counterparty or ('Card payment' if (e.payment if e.payment_owner else (e.payment or e.card_check)) == 'card' else 'Unknown payee') }}</a>
     <span class="meta">{% if show_date %}{{ e.occurred_on|short_day }}{% endif %}{% if e.category %}{% if show_date %} &middot; {% endif %}{{ e.category|cap }}{% if e.category_source %} <span class="badge src">Suggested</span>{% endif %}{% endif %}
       {% if e.status == 'pending_review' %}<span class="badge review">Needs review</span>{% endif %}
       {% if e.offset_with %}<span class="badge src" title="A refund and the payment it reverses cancel out">Offset</span>{% endif %}

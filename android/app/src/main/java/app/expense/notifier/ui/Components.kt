@@ -238,7 +238,8 @@ fun Amount(e: Entry) {
 fun MetaWithPayment(e: Entry, meta: @Composable () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { meta() }
-        Format.paymentLabel(e.payment, e.cardCheck)?.let { label ->
+        // A payee-less card payment is already named "Card payment": the same words again as a label say nothing new.
+        Format.paymentLabel(e.payment, e.cardCheck)?.takeUnless { e.counterparty == null && it == "Card payment" }?.let { label ->
             val color = when (label) {
                 "Cash" -> Tokens.In
                 "Transfer" -> Color(0xFF7C3AED)
@@ -367,7 +368,7 @@ fun EntryRow(
                 // The amount sits beside the payee, so the date and badges below get the full width and stay on one line.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        Format.payeeName(e.counterparty, e.cardCheck), Modifier.weight(1f),
+                        Format.payeeName(e.counterparty, e.cardCheck, e.payment), Modifier.weight(1f),
                         fontWeight = if (e.counterparty == null) FontWeight.Medium else FontWeight.SemiBold,
                         color = if (e.counterparty == null) Tokens.Muted else Tokens.Text,
                     )

@@ -80,9 +80,12 @@ object Format {
     fun ride(note: String?): Triple<String, String, String>? =
         note?.let { RIDE.find(it) }?.destructured?.let { (type, from, to) -> Triple(type, from, to) }
 
-    /** What to call an entry with no payee: a card payment is named for what it is, anything else is unknown. */
-    fun payeeName(counterparty: String?, cardCheck: String?): String =
-        counterparty ?: if (cardCheck == "card") "Card payment" else "Unknown payee"
+    /**
+     * What to call an entry with no payee: a card payment (the receipt or the owner says card, else the bank check found
+     * no bank mail) is named for what it is, anything else is unknown. Not stored as the payee, so payee rules stay clean.
+     */
+    fun payeeName(counterparty: String?, cardCheck: String?, payment: String? = null): String =
+        counterparty ?: if ((payment ?: cardCheck) == "card") "Card payment" else "Unknown payee"
 
     /** "Nov 5 12:20": the day and, when the source printed one, the exact time. [day] false leaves just the time. */
     fun dayAndTime(iso: String, today: String, time: String?, day: Boolean = true): String =
