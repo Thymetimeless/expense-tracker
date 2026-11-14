@@ -397,6 +397,7 @@ fun EntryRow(
                     }
                     if (e.uncounted != null) Badge(e.uncounted, Tokens.AccentSoft, Tokens.Accent)
                     else if (e.offset) Badge("Offset", Tokens.AccentSoft, Tokens.Accent)
+                    e.countsIn?.let { Badge("Counts in " + Format.monthLabel(it), Tokens.AccentSoft, Tokens.Accent) }
                     // Waiting for the bank's mail: until then the app cannot tell a transfer from a card payment.
                     e.cardWaitUntil?.let { Badge("Card or transfer? Decided " + (Format.sourceTime(it) ?: it), Tokens.Soft, Tokens.Muted) }
                 }

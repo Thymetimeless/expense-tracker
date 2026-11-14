@@ -371,3 +371,18 @@ def test_entries_list_the_months_that_have_entries(client):
     client.post("/api/entries", json=entry(), headers=headers)
     client.post("/api/entries", json=entry(occurred_on="2026-09-20"), headers=headers)
     assert client.get("/api/entries").json()["months"] == [config.today().strftime("%Y-%m"), "2026-09"]
+
+
+def test_income_can_count_in_the_next_month(client):
+    headers = sign_in(client)
+    salary = entry(direction="income", amount="20000.00", occurred_on="2026-10-31", category="", counts_next_month=True)
+    client.post("/api/entries", json=salary, headers=headers)
+    client.post("/api/entries", json=entry(occurred_on="2026-10-31", counts_next_month=True), headers=headers)  # an expense never moves
+    october, november = client.get("/api/entries?month=2026-10").json(), client.get("/api/entries?month=2026-11").json()
+    assert (october["income"], october["expense"], november["income"]) == (0, 24550, 2000000)
+    row = november["days"][0]["rows"][0]
+    assert (row["occurred_on"], row["counts_in"]) == ("2026-10-31", "2026-11")
+    assert {"2026-10", "2026-11"} <= set(november["months"])
+    assert client.get("/api/home?month=2026-11").json()["income"] == 2000000
+    moved_back = client.put(f"/api/entries/{row['id']}", json={**salary, "counts_next_month": False}, headers=headers).json()
+    assert moved_back["counts_in"] is None

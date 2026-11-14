@@ -128,7 +128,9 @@ def validate_entry_form(values: dict[str, str]) -> tuple[dict | None, str | None
     payment = {"qr": "transfer"}.get(values.get("payment") or "", values.get("payment") or None)  # scan-to-pay is a transfer
     if payment is not None and payment not in entries.PAYMENTS:
         return None, "Choose card, cash or transfer."
-    return {"direction": direction, "minor": minor, "when": when, "payment": payment}, None
+    next_month = direction == "income" and bool(values.get("counts_next_month"))
+    counts_in = _shift_month(when.strftime("%Y-%m"), 1) if next_month else None
+    return {"direction": direction, "minor": minor, "when": when, "payment": payment, "counts_in": counts_in}, None
 
 
 def insert_entry(
@@ -145,7 +147,7 @@ def insert_entry(
         "AND direction = ? AND amount_minor = ? AND occurred_on = ?",
         (user_id, clean["direction"], clean["minor"], clean["when"].isoformat()),
     ).fetchone()["n"]
-    entries.add_entry(
+    entry_id = entries.add_entry(
         conn,
         user_id,
         direction=clean["direction"],
@@ -158,13 +160,15 @@ def insert_entry(
         receipt_upload_id=receipt_upload_id,
         payment=clean.get("payment"),
     )
+    if clean.get("counts_in"):
+        conn.execute("UPDATE entries SET counts_in = ? WHERE id = ?", (clean["counts_in"], entry_id))
     conn.commit()
     return bool(same)
 
 
 def search_entries(conn: sqlite3.Connection, user_id: int, start: str, end: str, filters: dict):
     """Entries of one month matching the search filters. Returns (rows, error message)."""
-    where = ["user_id = ?", "status != 'rejected'", "occurred_on >= ?", "occurred_on < ?"]
+    where = ["user_id = ?", "status != 'rejected'", f"{entries.BUDGET_DAY} >= ?", f"{entries.BUDGET_DAY} < ?"]
     args: list = [user_id, start, end]
     error = None
     if expense_only(conn, user_id):
@@ -243,7 +247,7 @@ def entries_listing(
             days[-1]["spent"] += r["amount_minor"]
     only = " AND direction = 'expense'" if expense_only(conn, user_id) else ""
     months = [r[0] for r in conn.execute(
-        "SELECT DISTINCT substr(occurred_on, 1, 7) FROM entries WHERE user_id = ? AND status != 'rejected'" + only + " ORDER BY 1 DESC",
+        f"SELECT DISTINCT substr({entries.BUDGET_DAY}, 1, 7) FROM entries WHERE user_id = ? AND status != 'rejected'" + only + " ORDER BY 1 DESC",
         (user_id,),
     )]  # fmt: skip
     return {
@@ -273,7 +277,7 @@ def home_data(conn: sqlite3.Connection, user_id: int, month: str | None) -> dict
     prev_expense = stats.range_totals(conn, user_id, prev_start, prev_end)["expense"]
     income_count = 0 if only else conn.execute(
         f"SELECT COUNT(*) AS n FROM entries WHERE user_id = ? AND status = 'confirmed' AND {entries.NOT_OFFSET} "
-        "AND direction = 'income' AND occurred_on >= ? AND occurred_on < ?",
+        f"AND direction = 'income' AND {entries.BUDGET_DAY} >= ? AND {entries.BUDGET_DAY} < ?",
         (user_id, start, end),
     ).fetchone()["n"]
     if only:
@@ -287,7 +291,8 @@ def home_data(conn: sqlite3.Connection, user_id: int, month: str | None) -> dict
     ).fetchone()
     recent = conn.execute(
         f"SELECT *, {SOURCE_SQL} FROM entries WHERE user_id = ? AND status != 'rejected'{direction_sql} "
-        "AND occurred_on >= ? AND occurred_on < ? ORDER BY occurred_on DESC, COALESCE(occurred_time, '00:00') DESC, created_at DESC LIMIT 6",
+        f"AND {entries.BUDGET_DAY} >= ? AND {entries.BUDGET_DAY} < ? "
+        "ORDER BY occurred_on DESC, COALESCE(occurred_time, '00:00') DESC, created_at DESC LIMIT 6",
         (user_id, start, end),
     ).fetchall()
     expense_change = round((totals["expense"] - prev_expense) * 100 / prev_expense, 1) if prev_expense else None
@@ -369,10 +374,15 @@ def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sql
     # The website's form has no "Paid by" field, so only a form that sends one can change it.
     if "payment" in values and clean.get("payment") != shown_payment(row):
         payment, payment_owner = clean.get("payment"), 1  # the owner's pick wins over the bank check from now on
+    # The website's form has no "counts in next month" box either: only the app's form changes it.
+    counts_in = clean.get("counts_in") if "counts_next_month" in values else row["counts_in"]
+    if clean["direction"] != "income":
+        counts_in = None
     conn.execute(
         "UPDATE entries SET direction = ?, amount_minor = ?, occurred_on = ?, "
         "occurred_on_estimated = CASE WHEN ? THEN 0 ELSE occurred_on_estimated END, "
-        "counterparty = ?, category = ?, category_id = ?, note = ?, payment = ?, payment_owner = ?, updated_at = ? WHERE id = ?",
+        "counterparty = ?, category = ?, category_id = ?, note = ?, payment = ?, payment_owner = ?, counts_in = ?, "
+        "updated_at = ? WHERE id = ?",
         (
             clean["direction"],
             clean["minor"],
@@ -384,6 +394,7 @@ def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sql
             values["note"] or None,
             payment,
             payment_owner,
+            counts_in,
             _now_iso(),
             entry_id,
         ),

@@ -33,6 +33,7 @@ class EntryBody(BaseModel):
     category: str = ""
     note: str = ""
     payment: str = ""  # card, cash, qr, transfer or empty
+    counts_next_month: bool = False  # income only: count it in the month after its date
 
 
 class ModeBody(BaseModel):
@@ -169,6 +170,7 @@ def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
         "possible_duplicate": row["dedupe_flag"] == "possible_duplicate",
         "offset": bool(row["offset_with"]) if "offset_with" in keys else False,
         "own_transfer": bool(row["own_transfer"]) if "own_transfer" in keys else False,
+        "counts_in": row["counts_in"] if "counts_in" in keys else None,
         "expected": expected_state(row),
         "uncounted": (
             "Own transfer" if "own_transfer" in keys and row["own_transfer"]
@@ -209,6 +211,7 @@ def make_router(get_db, ctx) -> APIRouter:
             "category": body.category.strip(),
             "note": body.note.strip(),
             "payment": body.payment.strip(),
+            "counts_next_month": "1" if body.counts_next_month else "",
         }
 
     # ---- session ---------------------------------------------------------------------------

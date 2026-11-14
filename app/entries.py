@@ -27,6 +27,9 @@ NOT_OFFSET = (
 
 PAYMENTS = ("card", "cash", "qr", "transfer")
 
+# The day that places an entry in a month: its own date, or the 1st of the month the owner moved it to (counts_in).
+BUDGET_DAY = "COALESCE(counts_in || '-01', occurred_on)"
+
 
 def add_entry(
     conn: sqlite3.Connection,

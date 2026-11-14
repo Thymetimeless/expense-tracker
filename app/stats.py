@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
-from .entries import NOT_OFFSET
+from .entries import BUDGET_DAY, NOT_OFFSET
 
 from .categories import PALETTE
 
@@ -43,8 +43,8 @@ def category_breakdown(conn: sqlite3.Connection, user_id: int, start: str, end: 
         "SELECT c.id AS cid, c.name AS cname, c.color AS color, SUM(e.amount_minor) AS total "
         "FROM entries e "
         "LEFT JOIN categories c ON c.id = e.category_id "
-        "WHERE e.user_id = ? AND e.status = 'confirmed' AND e.direction = ? AND (e.offset_with IS NULL OR e.offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected')) "
-        "AND e.occurred_on >= ? AND e.occurred_on < ? "
+        f"WHERE e.user_id = ? AND e.status = 'confirmed' AND e.direction = ? AND {NOT_OFFSET} "
+        f"AND {BUDGET_DAY} >= ? AND {BUDGET_DAY} < ? "
         "GROUP BY e.category_id",
         (user_id, direction, start, end),
     ).fetchall()
@@ -89,8 +89,8 @@ def monthly_totals(conn: sqlite3.Connection, user_id: int, last_month: str, mont
     start = month_bounds(first)[0]
     end = month_bounds(last_month)[1]
     rows = conn.execute(
-        "SELECT substr(occurred_on, 1, 7) AS month, direction, SUM(amount_minor) AS total "
-        f"FROM entries WHERE user_id = ? AND status = 'confirmed' AND {NOT_OFFSET} AND occurred_on >= ? AND occurred_on < ? "
+        f"SELECT substr({BUDGET_DAY}, 1, 7) AS month, direction, SUM(amount_minor) AS total "
+        f"FROM entries WHERE user_id = ? AND status = 'confirmed' AND {NOT_OFFSET} AND {BUDGET_DAY} >= ? AND {BUDGET_DAY} < ? "
         "GROUP BY month, direction",
         (user_id, start, end),
     ).fetchall()
@@ -124,7 +124,7 @@ def top_counterparties(
 def range_totals(conn: sqlite3.Connection, user_id: int, start: str, end: str) -> dict:
     rows = conn.execute(
         "SELECT direction, SUM(amount_minor) AS total FROM entries "
-        f"WHERE user_id = ? AND status = 'confirmed' AND {NOT_OFFSET} AND occurred_on >= ? AND occurred_on < ? "
+        f"WHERE user_id = ? AND status = 'confirmed' AND {NOT_OFFSET} AND {BUDGET_DAY} >= ? AND {BUDGET_DAY} < ? "
         "GROUP BY direction",
         (user_id, start, end),
     ).fetchall()

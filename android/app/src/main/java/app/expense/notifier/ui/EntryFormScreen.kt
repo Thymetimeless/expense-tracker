@@ -79,7 +79,8 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 val full = vm.call { entryDetail(entryId!!) }
                 detail = full
                 val e = full.entry
-                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty(), (e.payment ?: e.cardCheck?.takeIf { it == "card" || it == "transfer" }).orEmpty())
+                draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty(), (e.payment ?: e.cardCheck?.takeIf { it == "card" || it == "transfer" }).orEmpty(),
+                    countsNextMonth = e.countsIn != null)
             } catch (e: ApiException) {
                 loadError = e.message
             }
@@ -255,6 +256,13 @@ fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit)
             )
         }
         CategoryPicker(vm, d.direction, d.category, label = "Category (optional)") { onChange(d.copy(category = it)) }
+        if (d.direction == "income") {
+            Labeled("Counts in") {
+                Segmented(listOf("" to "Month received", "next" to "Next month"), if (d.countsNextMonth) "next" else "") {
+                    onChange(d.copy(countsNextMonth = it == "next"))
+                }
+            }
+        }
         Labeled("Paid by (optional)") {
             Segmented(listOf("" to "Not set", "card" to "Card", "cash" to "Cash", "transfer" to "Transfer"), if (d.payment == "qr") "transfer" else d.payment) { onChange(d.copy(payment = it)) }
         }

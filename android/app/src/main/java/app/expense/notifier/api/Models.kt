@@ -25,7 +25,8 @@ data class Entry(
     val possibleDuplicate: Boolean,
     val offset: Boolean,
     val uncounted: String? = null,
-    val expected: String? = null,  // "due": a recurring charge waiting for the real payment, "late": past its window  // why the entry is in no total ("Own transfer", "Paid from TrueMoney")
+    val expected: String? = null,
+    val countsIn: String? = null,  // YYYY-MM when the owner moved this income to another month  // "due": a recurring charge waiting for the real payment, "late": past its window  // why the entry is in no total ("Own transfer", "Paid from TrueMoney")
     val categoryColor: String? = null,
     val cardWaitUntil: String? = null,
     val time: String? = null,
@@ -52,6 +53,7 @@ data class Entry(
             offset = o.optBoolean("offset"),
             uncounted = o.str("uncounted"),
             expected = o.str("expected"),
+            countsIn = o.str("counts_in"),
             categoryColor = o.str("category_color"),
             cardWaitUntil = o.str("card_wait_until"),
             time = o.str("time"),
@@ -273,10 +275,13 @@ data class EntryDraft(
     val note: String = "",
     /** card, cash, qr, transfer or empty (not set). */
     val payment: String = "",
+    /** Income only: count it in the month after its date (a salary paid on the last day). */
+    val countsNextMonth: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("direction", direction).put("amount", amount).put("occurred_on", occurredOn)
         .put("counterparty", counterparty).put("category", category).put("note", note).put("payment", payment)
+        .put("counts_next_month", countsNextMonth)
 }
 
 data class AddResult(val duplicate: Boolean, val month: String)

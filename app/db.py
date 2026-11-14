@@ -462,6 +462,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     ALTER TABLE entries ADD COLUMN expected INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE recurring_rules ADD COLUMN wait_for_charge INTEGER NOT NULL DEFAULT 0;
     """,
+    # Income the owner moves to the month it is meant for (a salary paid on the last day, spent next month): YYYY-MM.
+    "ALTER TABLE entries ADD COLUMN counts_in TEXT;",
 ]
 
 
