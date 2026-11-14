@@ -286,6 +286,11 @@ private fun DoneView(vm: AppViewModel, id: String, d: ImportDone, onReview: () -
             Text("${r.created} added and waiting in Review", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
             if (r.flagged > 0) Text("${r.flagged} look like entries you already have and are flagged", color = Tokens.Warn)
             if (r.duplicates > 0) Text("${r.duplicates} skipped as duplicates", color = Tokens.Muted)
+            if (r.merged > 0) Text("${r.merged} joined entries you already had", color = Tokens.Muted)
+            if (r.amountDiffers.isNotEmpty()) {
+                Text("${r.amountDiffers.size} kept the amount you changed (not added again):", color = Tokens.Warn)
+                r.amountDiffers.forEach { Text(it, fontSize = 13.sp, color = Tokens.Muted) }
+            }
             if (r.offset > 0) Text("${r.offset} refunds matched to their payments", color = Tokens.Muted)
             if (r.leftOut > 0) Text("${r.leftOut} moves between your own accounts left out", color = Tokens.Muted)
             if (r.skipped > 0) {

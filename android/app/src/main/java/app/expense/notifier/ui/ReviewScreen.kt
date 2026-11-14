@@ -93,6 +93,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                                 }
                                 MetaWithPayment(e) {
                                     Text(Format.dayAndTime(e.occurredOn, today, e.time), fontSize = 14.sp, color = Tokens.Muted)
+                                    AccountText(e)
                                     e.category?.let {
                                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                             ColorDot(e.categoryColor, 10.dp)

@@ -127,7 +127,18 @@ def kbank_accounts() -> dict[str, str]:
     Returns {shown digits: statement digits}, so a LINE row and the same row of a later statement get one reference."""
     found = {}
     for raw in os.environ.get("EXPENSE_KBANK_ACCOUNTS", "").split(","):
-        digits = re.sub(r"\D", "", raw)
+        digits = re.sub(r"\D", "", raw.partition("=")[0])
         if len(digits) >= 5:
             found[digits[-5:-1]] = digits[-4:]
     return found
+
+
+def kbank_account_names() -> dict[str, str]:
+    """{statement digits: name} from EXPENSE_KBANK_ACCOUNTS entries written as "number=name" (123-4-56789-0=Main)."""
+    names = {}
+    for raw in os.environ.get("EXPENSE_KBANK_ACCOUNTS", "").split(","):
+        number, _, name = raw.partition("=")
+        digits = re.sub(r"\D", "", number)
+        if len(digits) >= 5 and name.strip():
+            names[digits[-4:]] = name.strip()
+    return names

@@ -130,11 +130,14 @@ data class ImportResult(
     val leftOut: Int,
     val offset: Int,
     val skippedExamples: List<String>,
+    val merged: Int = 0,
+    val amountDiffers: List<String> = emptyList(),
 ) {
     companion object {
         fun parse(o: JSONObject) = ImportResult(
             created = o.optInt("created"), flagged = o.optInt("flagged"), duplicates = o.optInt("duplicates"),
-            skipped = o.optInt("skipped"), leftOut = o.optInt("left_out"), offset = o.optInt("offset"),
+            skipped = o.optInt("skipped"), leftOut = o.optInt("left_out"), offset = o.optInt("offset"), merged = o.optInt("merged"),
+            amountDiffers = o.optJSONArray("amount_differs")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
             skippedExamples = o.optJSONArray("skipped_examples")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
         )
     }

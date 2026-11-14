@@ -223,6 +223,12 @@ fun Labeled(label: String, modifier: Modifier = Modifier, content: @Composable (
 /** True when the account tracks expenses only: screens leave out income, net, the income chip and the type switch. */
 val LocalExpenseOnly = androidx.compose.runtime.compositionLocalOf { false }
 
+/** Which bank account the money left ("From CU") or entered ("To CU"), when a bank source said so. */
+@Composable
+fun AccountText(e: Entry) {
+    e.account?.let { Text((if (e.income) "To " else "From ") + it, fontSize = 14.sp, color = Tokens.Muted) }
+}
+
 /** The signed amount, red for an expense and green for income. */
 @Composable
 fun Amount(e: Entry) {
@@ -382,6 +388,7 @@ fun EntryRow(
                             Text(Format.capFirst(it), fontSize = 14.sp, color = Tokens.Muted)
                         }
                     }
+                    AccountText(e)
                     if (e.categorySuggested) Badge("Suggested", Tokens.AccentSoft, Tokens.Accent)
                     if (e.pending) Badge("Needs review", Tokens.WarnSoft, Tokens.Warn)
                     if (e.offset) Badge("Offset", Tokens.AccentSoft, Tokens.Accent)

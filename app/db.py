@@ -442,6 +442,12 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     "ALTER TABLE entries ADD COLUMN payment TEXT CHECK (payment IN ('card', 'cash', 'qr', 'transfer'));",
     # 1 once the owner changed "Paid by" by hand (even to "Not set"): the bank check and later sources leave it alone.
     "ALTER TABLE entries ADD COLUMN payment_owner INTEGER NOT NULL DEFAULT 0;",
+    # The bank account the money left or entered (the last 4 digits a K PLUS statement prints); K PLUS references
+    # carry it already ("KPLUS" + 4 digits + ...).
+    """
+    ALTER TABLE entries ADD COLUMN account TEXT;
+    UPDATE entries SET account = substr(txn_ref_raw, 6, 4) WHERE txn_ref_raw GLOB 'KPLUS[0-9][0-9][0-9][0-9]*';
+    """,
 ]
 
 

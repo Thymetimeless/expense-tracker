@@ -158,6 +158,7 @@ def process_message(
 def _settle(
     conn: sqlite3.Connection, record, *, user_id: int, found: extract.Extraction, fallback_date: date,
     categorizer: categorize.Categorizer | None = None, kind: str | None = None, fallback_at: datetime | None = None,
+    account: str | None = None,
 ) -> str:
     """Everything after the model has read an item: record it, check duplicates, create the entry.
 
@@ -190,6 +191,7 @@ def _settle(
             source_id = record("matched", extraction=payload, entry_id=same["id"])
             entries.link_source(conn, same["id"], source_id, "matched")
             kbank.absorb(conn, same, found, hhmm, kind)
+            entries.set_account(conn, same["id"], account)
             conn.commit()
             return "matched"
     candidate = dedupe.Candidate(
@@ -206,6 +208,7 @@ def _settle(
     if verdict.action == "duplicate":
         source_id = record("matched", extraction=payload, entry_id=verdict.entry_id)
         entries.link_source(conn, verdict.entry_id, source_id, "matched")
+        entries.set_account(conn, verdict.entry_id, account)
         conn.commit()
         return "matched"
 
@@ -235,6 +238,7 @@ def _settle(
     elif kind and kind in config.kbank_mail_domains():
         conn.execute("UPDATE entries SET card_check = 'transfer' WHERE id = ?", (entry_id,))
     entries.link_source(conn, entry_id, real_source, "created")
+    entries.set_account(conn, entry_id, account)
     conn.commit()
     return "created"
 
@@ -303,7 +307,7 @@ def process_notification(
         )  # fmt: skip
         result = _settle(
             conn, record, user_id=user_id, found=found, fallback_date=movement.at.date(), categorizer=categorizer,
-            kind=package, fallback_at=movement.at,
+            kind=package, fallback_at=movement.at, account=movement.account,
         )
         kbank.settle_waiting(conn)
         return result

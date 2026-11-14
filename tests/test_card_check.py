@@ -401,3 +401,74 @@ def test_a_receipt_alone_keeps_its_payment_and_unknown_values_are_dropped(conn):
     odd = extract.validate_extraction({"is_financial_record": True, "direction": "expense", "occurred_on": "2026-12-14", "amount": "1.00",
                                        "payment": "bitcoin", "needs_review": False, "reason": "x"}, TODAY)  # fmt: skip
     assert odd.payment is None
+
+
+# ---- which account, statement rows merged into existing entries -----------------------------------------
+
+
+def test_bank_texts_record_the_account_and_its_name(monkeypatch, conn):
+    from app.api import account_name
+
+    monkeypatch.setenv("EXPENSE_KBANK_ACCOUNTS", "0011234567=Main, 9988776655")  # invented numbers
+    assert config.kbank_accounts() == {"3456": "4567", "7665": "6655"}  # a name does not change the digits
+    assert line(conn) == "created"
+    (row,) = entries_of(conn)
+    assert row["account"] == "4567"
+    assert (account_name("4567"), account_name("6655")) == ("Main", "...6655")
+
+
+def _statement(conn, *rows):
+    from app import imports, statement
+
+    batch = imports.get_batch(conn, 1, imports.create_batch(conn, 1, "stm.pdf", [["x"]]))
+    parsed = statement.ParseResult(rows=[
+        statement.ParsedRow(line=i, occurred_on=date(2026, 12, 14), direction="expense", amount_minor=amount,
+                            description=payee, ref=ref)
+        for i, (amount, payee, ref) in enumerate(rows)
+    ])  # fmt: skip
+    return imports.run_import(conn, 1, batch, statement.Mapping(), TODAY, parsed=parsed)
+
+
+def test_a_statement_row_joins_the_entry_line_or_the_notification_made(monkeypatch, conn):
+    monkeypatch.setenv("EXPENSE_KBANK_ACCOUNTS", "0011234567")
+    assert line(conn) == "created"  # 20:51, balance 1,185.14: the same reference the statement prints
+    assert kplus(conn, amount="40.00", when="9:10 PM") == "created"  # a notification has no reference
+    result = _statement(
+        conn,
+        (2500, "Shop A", "KPLUS4567202612142051118514"),
+        (4000, "Shop B", "KPLUS4567202612142112100000"),  # 2 minutes after the notification's time
+        (4000, "Shop C", "KPLUS4567202612141500105000"),  # same amount hours earlier: another payment
+    )
+    assert (result["duplicates"], result["merged"], result["created"], result["flagged"]) == (1, 1, 1, 0)
+    rows = {r["amount_minor"]: r for r in entries_of(conn) if r["import_batch_id"] is None}
+    assert (rows[2500]["counterparty"], rows[2500]["account"]) == ("Shop A", "4567")
+    assert (rows[4000]["counterparty"], rows[4000]["account"]) == ("Shop B", "4567")
+    assert len(entries_of(conn)) == 3
+
+
+def test_a_statement_row_never_adds_a_movement_whose_amount_the_owner_changed(monkeypatch, conn):
+    monkeypatch.setenv("EXPENSE_KBANK_ACCOUNTS", "0011234567")
+    assert line(conn) == "created"
+    conn.execute("UPDATE entries SET amount_minor = 1250")  # the owner split a shared bill
+    conn.commit()
+    result = _statement(conn, (2500, "Shop A", "KPLUS4567202612142051118514"))
+    assert (result["duplicates"], result["created"]) == (1, 0)
+    assert result["amount_differs"] == ["2026-12-14 20:51: statement 25.00, entry 12.50"]
+    (row,) = entries_of(conn)
+    assert (row["amount_minor"], row["counterparty"]) == (1250, "Shop A")
+
+
+def test_a_statement_row_joins_a_lone_entry_without_a_time_on_its_day(conn):
+    from app import entries
+
+    lone = entries.add_entry(conn, 1, direction="expense", amount_minor=20000, occurred_on=date(2026, 12, 14), counterparty="Tickets")
+    conn.commit()
+    result = _statement(conn, (20000, "TICKET SHOP", "KPLUS4567202612141248100000"))
+    assert (result["merged"], result["created"]) == (1, 0)
+    row = conn.execute("SELECT * FROM entries WHERE id = ?", (lone,)).fetchone()
+    assert (row["counterparty"], row["occurred_time"], row["account"]) == ("Tickets", "12:48", "4567")
+    # Two such entries on that day: nothing to choose between, so the row is added and flagged instead.
+    entries.add_entry(conn, 1, direction="expense", amount_minor=5000, occurred_on=date(2026, 12, 14))
+    entries.add_entry(conn, 1, direction="expense", amount_minor=5000, occurred_on=date(2026, 12, 14))
+    conn.commit()
+    assert _statement(conn, (5000, "X", "KPLUS4567202612141300100000"))["flagged"] == 1

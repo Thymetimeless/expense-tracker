@@ -126,6 +126,11 @@ def card_wait_until(row: sqlite3.Row) -> str | None:
     return (start + timedelta(hours=config.card_hold_hours())).isoformat(timespec="minutes")
 
 
+def account_name(digits: str) -> str:
+    """The owner's name for a bank account (EXPENSE_KBANK_ACCOUNTS "number=name"), else its last digits."""
+    return config.kbank_account_names().get(digits) or f"...{digits}"
+
+
 def _owner_paid(row: sqlite3.Row) -> bool:
     return "payment_owner" in row.keys() and bool(row["payment_owner"])
 
@@ -138,6 +143,7 @@ def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
         # Once the owner picked "Paid by" by hand the bank check no longer labels the entry.
         "card_check": row["card_check"] if "card_check" in keys and not _owner_paid(row) else None,
         "payment": row["payment"] if "payment" in keys else None,
+        "account": account_name(row["account"]) if "account" in keys and row["account"] else None,
         "id": row["id"],
         "direction": row["direction"],
         "amount_minor": row["amount_minor"],

@@ -29,6 +29,7 @@ data class Entry(
     val time: String? = null,
     val cardCheck: String? = null,
     val payment: String? = null,
+    val account: String? = null,  // the bank account's name ("CU"), or "...1234" when it has none
 ) {
     val pending: Boolean get() = status == "pending_review"
     val income: Boolean get() = direction == "income"
@@ -52,6 +53,7 @@ data class Entry(
             time = o.str("time"),
             cardCheck = o.str("card_check"),
             payment = o.str("payment"),
+            account = o.str("account"),
         )
     }
 }

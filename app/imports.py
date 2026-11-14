@@ -4,6 +4,9 @@ Every row that is not an exact duplicate becomes a `pending_review` entry, so no
 statement reaches the totals until the owner confirms it (one by one, or all clean rows at once).
 Rows the duplicate rule cannot decide are flagged and offer the same "same payment?" buttons as
 mail and receipts. An import can be undone while its entries are still waiting for review.
+
+A K PLUS row whose movement is already an entry (from LINE, the K PLUS notification, a mail or a slip, at
+most 30 minutes apart) is merged into that entry instead of making a second one; undo leaves merged rows alone.
 """
 
 from __future__ import annotations
@@ -13,12 +16,18 @@ import json
 import re
 import sqlite3
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from . import categorize, dedupe, entries, statement
 
 STALE_AFTER = timedelta(days=1)
+# K PLUS statement references: "KPLUS" + account (4 digits) + YYYYMMDD + HHMM + balance (statement_pdf._read_kplus).
+_KPLUS_REF = re.compile(r"^KPLUS(\d{4})(\d{8})(\d{2})(\d{2})")
 MAX_PRESET_NAME = 60
+
+
+def statement_money(minor: int) -> str:
+    return f"{minor / 100:,.2f}"
 
 
 def _now() -> str:
@@ -138,6 +147,48 @@ def _original_of(conn: sqlite3.Connection, user_id: int, row: statement.ParsedRo
     return found["id"] if found else None
 
 
+def _merge_target(conn: sqlite3.Connection, user_id: int, row: statement.ParsedRow, hhmm: str, used: set[str]) -> str | None:
+    """The entry another source already made for this movement: same direction and amount, a printed time at most
+    30 minutes away (the nearest wins), not pinned to another K PLUS movement and not taken by another row."""
+    at = datetime.combine(row.occurred_on, time.fromisoformat(hhmm))
+    best: tuple[timedelta, str] | None = None
+    for r in conn.execute(
+        "SELECT id, occurred_on, occurred_time, txn_ref FROM entries WHERE user_id = ? AND direction = ? "
+        "AND amount_minor = ? AND status != 'rejected' AND occurred_time IS NOT NULL AND import_batch_id IS NULL "
+        "AND occurred_on BETWEEN ? AND ?",
+        (user_id, row.direction, row.amount_minor, (row.occurred_on - timedelta(days=1)).isoformat(),
+         (row.occurred_on + timedelta(days=1)).isoformat()),
+    ):  # fmt: skip
+        if r["id"] in used or (r["txn_ref"] or "").startswith("KPLUS"):
+            continue
+        gap = abs(datetime.combine(date.fromisoformat(r["occurred_on"]), time.fromisoformat(r["occurred_time"])) - at)
+        if gap <= timedelta(minutes=dedupe.LOOSE_MINUTES) and (best is None or gap < best[0]):
+            best = (gap, r["id"])
+    if best:
+        return best[1]
+    # An entry without a time (a hand entry, a shop mail): the same day and amount, only when exactly one fits.
+    untimed = [
+        r["id"] for r in conn.execute(
+            "SELECT id, txn_ref FROM entries WHERE user_id = ? AND direction = ? AND amount_minor = ? "
+            "AND status != 'rejected' AND occurred_time IS NULL AND occurred_on_estimated = 0 AND import_batch_id IS NULL "
+            "AND occurred_on = ?",
+            (user_id, row.direction, row.amount_minor, row.occurred_on.isoformat()),
+        )
+        if r["id"] not in used and not (r["txn_ref"] or "").startswith("KPLUS")
+    ]  # fmt: skip
+    return untimed[0] if len(untimed) == 1 else None
+
+
+def _same_reference(conn: sqlite3.Connection, user_id: int, row: statement.ParsedRow, ref: str | None) -> sqlite3.Row | None:
+    """An entry with this row's exact K PLUS reference: the same movement, even if the owner changed its amount."""
+    if not ref or not ref.startswith("KPLUS"):
+        return None
+    return conn.execute(
+        "SELECT id, amount_minor FROM entries WHERE user_id = ? AND direction = ? AND txn_ref = ? AND status != 'rejected'",
+        (user_id, row.direction, ref),
+    ).fetchone()
+
+
 def run_import(
     conn: sqlite3.Connection,
     user_id: int,
@@ -149,17 +200,45 @@ def run_import(
     """Create entries from the batch's table. Commits, drops the raw rows and returns the counts."""
     if parsed is None:
         parsed = statement.apply_mapping(table_of(batch), mapping, today)
-    created = flagged = duplicates = offset = 0
+    created = flagged = duplicates = offset = merged = 0
+    used: set[str] = set()
+    amount_differs: list[str] = []
     for row in parsed.rows:
+        kplus = _KPLUS_REF.match(row.ref or "")
+        account, hhmm = (kplus.group(1), f"{kplus.group(3)}:{kplus.group(4)}") if kplus else (None, None)
         candidate = dedupe.Candidate(
             direction=row.direction,
             amount_minor=row.amount_minor,
             occurred_on=row.occurred_on,
             txn_ref=dedupe.normalize_txn_ref(row.ref),
+            occurred_time=hhmm,
         )
-        verdict = dedupe.classify(conn, user_id, candidate, same_batch=batch["id"])
-        if verdict.action == "duplicate":
-            duplicates += 1
+        same = _same_reference(conn, user_id, row, candidate.txn_ref)
+        if same is not None and same["amount_minor"] != row.amount_minor:
+            # The owner edited the amount (a shared bill split): keep theirs, never add the movement a second time.
+            amount_differs.append(
+                f"{row.occurred_on} {hhmm or ''}: statement {statement_money(row.amount_minor)}, "
+                f"entry {statement_money(same['amount_minor'])}"
+            )
+            verdict = dedupe.Verdict("duplicate", entry_id=same["id"])
+        else:
+            verdict = dedupe.classify(conn, user_id, candidate, same_batch=batch["id"])
+        target = verdict.entry_id if verdict.action == "duplicate" else None
+        if target is None and hhmm:
+            target = _merge_target(conn, user_id, row, hhmm, used)
+        if target:
+            # Add what the statement knows and the entry lacks (a LINE entry has no payee); the entry keeps its status.
+            conn.execute(
+                "UPDATE entries SET account = COALESCE(account, ?), counterparty = COALESCE(counterparty, ?), "
+                "txn_ref = COALESCE(txn_ref, ?), txn_ref_raw = COALESCE(txn_ref_raw, ?), "
+                "occurred_time = COALESCE(occurred_time, ?), updated_at = ? WHERE id = ?",
+                (account, row.description or None, candidate.txn_ref, row.ref, hhmm, _now(), target),
+            )
+            used.add(target)
+            if verdict.action == "duplicate":
+                duplicates += 1
+            else:
+                merged += 1
             continue
         flag = verdict.action == "review" or verdict.possible_duplicate
         category, category_source = categorize.suggest(conn, user_id, row.description, row.direction)  # rule or history only
@@ -177,6 +256,8 @@ def run_import(
             dedupe_flag="possible_duplicate" if flag else "none",
             import_batch_id=batch["id"],
         )
+        if hhmm:
+            conn.execute("UPDATE entries SET occurred_time = ?, account = ? WHERE id = ?", (hhmm, account, entry_id))
         created += 1
         flagged += 1 if flag else 0
         if row.refund_of is not None and (original := _original_of(conn, user_id, row)):
@@ -188,6 +269,8 @@ def run_import(
         "created": created,
         "flagged": flagged,
         "duplicates": duplicates,
+        "merged": merged,
+        "amount_differs": amount_differs,
         "skipped": len(parsed.skipped),
         "left_out": parsed.left_out,
         "offset": offset,

@@ -85,3 +85,9 @@ def link_source(conn: sqlite3.Connection, entry_id: str, source_item_id: str, ki
         "VALUES (?, ?, ?, ?)",
         (entry_id, source_item_id, kind, now_iso()),
     )
+
+
+def set_account(conn: sqlite3.Connection, entry_id: str, account: str | None) -> None:
+    """Record which bank account the money moved through, unless the entry already knows."""
+    if account:
+        conn.execute("UPDATE entries SET account = ? WHERE id = ? AND account IS NULL", (account, entry_id))
