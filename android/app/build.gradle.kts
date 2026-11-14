@@ -27,8 +27,8 @@ android {
         applicationId = "app.expense.notifier"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.13"
+        versionCode = 15
+        versionName = "1.14"
         if (appIdSuffix.isNotEmpty()) applicationIdSuffix = appIdSuffix
         manifestPlaceholders["appLabel"] = appLabel
     }
