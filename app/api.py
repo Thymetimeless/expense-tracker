@@ -128,6 +128,8 @@ def card_wait_until(row: sqlite3.Row) -> str | None:
 
 def account_name(digits: str) -> str:
     """The owner's name for a bank account (EXPENSE_KBANK_ACCOUNTS "number=name"), else its last digits."""
+    if not digits.isdigit():
+        return digits  # a named wallet such as TrueMoney
     return config.kbank_account_names().get(digits) or f"...{digits}"
 
 
@@ -157,6 +159,7 @@ def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
         "source": row["source"] if "source" in keys else None,
         "possible_duplicate": row["dedupe_flag"] == "possible_duplicate",
         "offset": bool(row["offset_with"]) if "offset_with" in keys else False,
+        "own_transfer": bool(row["own_transfer"]) if "own_transfer" in keys else False,
         "category_color": colors.get((row["category"] or "").lower()) if colors else None,
     }
 

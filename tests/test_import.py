@@ -224,7 +224,7 @@ def test_pdf_upload_passes_the_password_on_and_never_stores_it(authed, db_file, 
         return [
             statement_pdf.HEADERS,
             ["2026-11-05", "10:00", "Payment", "HOMEPRO", "120.00", "", "880.00", "KPLUS789020261105100000088000", ""],
-            ["2026-11-05", "10:05", "Direct Debit", "TRUE MONEY CO.,LTD", "", "", "830.00", "KPLUS789020261105100500083000",
+            ["2026-11-05", "10:05", "Direct Debit", "TRUE MONEY CO.,LTD", "50.00", "", "830.00", "KPLUS789020261105100500083000",
              statement_pdf.OWN_TRANSFER],
             ["2026-11-06", "09:00", "Transfer Deposit", "SOMCHAI", "", "300.00", "1130.00", "KPLUS789020261106090000113000", ""],
         ]  # fmt: skip
@@ -251,11 +251,13 @@ def test_pdf_upload_passes_the_password_on_and_never_stores_it(authed, db_file, 
         follow_redirects=False,
     )  # fmt: skip
     assert result.status_code == 303
-    got = rows(db_file, "SELECT direction, amount_minor, counterparty, txn_ref FROM entries ORDER BY occurred_on")
-    assert [(r[0], r[1], r[2]) for r in got] == [("expense", 12000, "HOMEPRO"), ("income", 30000, "SOMCHAI")]
+    got = rows(db_file, "SELECT direction, amount_minor, counterparty, own_transfer FROM entries ORDER BY occurred_on, occurred_time")
+    assert [tuple(r) for r in got] == [
+        ("expense", 12000, "HOMEPRO", 0), ("expense", 5000, "TRUE MONEY CO.,LTD", 1), ("income", 30000, "SOMCHAI", 0),
+    ]  # the own transfer is kept but marked, so no total counts it
     stored = json.loads(rows(db_file, "SELECT result_json FROM import_batches")[0][0])
     assert stored["left_out"] == 1 and stored["skipped"] == 0
-    assert "Own transfers left out" in authed.get(f"/import/{batch}/result").text
+    assert "Own transfers (kept, not counted)" in authed.get(f"/import/{batch}/result").text
     everything = " ".join(str(tuple(r)) for t in ("import_batches", "entries") for r in rows(db_file, f"SELECT * FROM {t}"))
     assert "s3cret-pass" not in everything
 

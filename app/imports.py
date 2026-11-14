@@ -21,8 +21,10 @@ from datetime import date, datetime, time, timedelta, timezone
 from . import categorize, dedupe, entries, statement
 
 STALE_AFTER = timedelta(days=1)
-# K PLUS statement references: "KPLUS" + account (4 digits) + YYYYMMDD + HHMM + balance (statement_pdf._read_kplus).
-_KPLUS_REF = re.compile(r"^KPLUS(\d{4})(\d{8})(\d{2})(\d{2})")
+# Statement references: "KPLUS" or "TMN" + account (4 digits) + YYYYMMDD + HHMM + balance (statement_pdf).
+_KPLUS_REF = re.compile(r"^(KPLUS|TMN)(\d{4})(\d{8})(\d{2})(\d{2})")
+_PINNED = ("KPLUS", "TMN")  # an entry with such a reference belongs to that one statement movement
+TRANSFER_PAIR_MINUTES = 10  # both sides of a move between own accounts are printed this close together
 MAX_PRESET_NAME = 60
 
 
@@ -159,7 +161,7 @@ def _merge_target(conn: sqlite3.Connection, user_id: int, row: statement.ParsedR
         (user_id, row.direction, row.amount_minor, (row.occurred_on - timedelta(days=1)).isoformat(),
          (row.occurred_on + timedelta(days=1)).isoformat()),
     ):  # fmt: skip
-        if r["id"] in used or (r["txn_ref"] or "").startswith("KPLUS"):
+        if r["id"] in used or (r["txn_ref"] or "").startswith(_PINNED):
             continue
         gap = abs(datetime.combine(date.fromisoformat(r["occurred_on"]), time.fromisoformat(r["occurred_time"])) - at)
         if gap <= timedelta(minutes=dedupe.LOOSE_MINUTES) and (best is None or gap < best[0]):
@@ -174,19 +176,48 @@ def _merge_target(conn: sqlite3.Connection, user_id: int, row: statement.ParsedR
             "AND occurred_on = ?",
             (user_id, row.direction, row.amount_minor, row.occurred_on.isoformat()),
         )
-        if r["id"] not in used and not (r["txn_ref"] or "").startswith("KPLUS")
+        if r["id"] not in used and not (r["txn_ref"] or "").startswith(_PINNED)
     ]  # fmt: skip
     return untimed[0] if len(untimed) == 1 else None
 
 
 def _same_reference(conn: sqlite3.Connection, user_id: int, row: statement.ParsedRow, ref: str | None) -> sqlite3.Row | None:
     """An entry with this row's exact K PLUS reference: the same movement, even if the owner changed its amount."""
-    if not ref or not ref.startswith("KPLUS"):
+    if not ref or not ref.startswith(_PINNED):
         return None
     return conn.execute(
         "SELECT id, amount_minor FROM entries WHERE user_id = ? AND direction = ? AND txn_ref = ? AND status != 'rejected'",
         (user_id, row.direction, ref),
     ).fetchone()
+
+
+def pair_own_transfers(conn: sqlite3.Connection, user_id: int) -> int:
+    """Link each unpaired own-transfer expense to the income on another account it became (same amount, printed
+    times at most TRANSFER_PAIR_MINUTES apart, the nearest wins), so both sides show where the money went."""
+    def moment(r: sqlite3.Row) -> datetime:
+        return datetime.combine(date.fromisoformat(r["occurred_on"]), time.fromisoformat(r["occurred_time"]))
+
+    open_rows = conn.execute(
+        "SELECT id, direction, amount_minor, occurred_on, occurred_time, account FROM entries WHERE user_id = ? "
+        "AND own_transfer = 1 AND offset_with IS NULL AND status != 'rejected' AND occurred_time IS NOT NULL",
+        (user_id,),
+    ).fetchall()
+    incomes = [r for r in open_rows if r["direction"] == "income"]
+    paired = 0
+    for out in (r for r in open_rows if r["direction"] == "expense"):
+        near = [
+            (abs(moment(r) - moment(out)), r) for r in incomes
+            if r["amount_minor"] == out["amount_minor"] and r["account"] != out["account"]
+            and abs(moment(r) - moment(out)) <= timedelta(minutes=TRANSFER_PAIR_MINUTES)
+        ]  # fmt: skip
+        if not near:
+            continue
+        _, inn = min(near, key=lambda pair: pair[0])
+        incomes.remove(inn)
+        conn.execute("UPDATE entries SET offset_with = ? WHERE id = ?", (inn["id"], out["id"]))
+        conn.execute("UPDATE entries SET offset_with = ? WHERE id = ?", (out["id"], inn["id"]))
+        paired += 1
+    return paired
 
 
 def run_import(
@@ -205,7 +236,8 @@ def run_import(
     amount_differs: list[str] = []
     for row in parsed.rows:
         kplus = _KPLUS_REF.match(row.ref or "")
-        account, hhmm = (kplus.group(1), f"{kplus.group(3)}:{kplus.group(4)}") if kplus else (None, None)
+        account = ("TrueMoney" if kplus.group(1) == "TMN" else kplus.group(2)) if kplus else None
+        hhmm = f"{kplus.group(4)}:{kplus.group(5)}" if kplus else None
         candidate = dedupe.Candidate(
             direction=row.direction,
             amount_minor=row.amount_minor,
@@ -231,8 +263,8 @@ def run_import(
             conn.execute(
                 "UPDATE entries SET account = COALESCE(account, ?), counterparty = COALESCE(counterparty, ?), "
                 "txn_ref = COALESCE(txn_ref, ?), txn_ref_raw = COALESCE(txn_ref_raw, ?), "
-                "occurred_time = COALESCE(occurred_time, ?), updated_at = ? WHERE id = ?",
-                (account, row.description or None, candidate.txn_ref, row.ref, hhmm, _now(), target),
+                "occurred_time = COALESCE(occurred_time, ?), own_transfer = MAX(own_transfer, ?), updated_at = ? WHERE id = ?",
+                (account, row.description or None, candidate.txn_ref, row.ref, hhmm, int(row.own_transfer), _now(), target),
             )
             used.add(target)
             if verdict.action == "duplicate":
@@ -251,13 +283,15 @@ def run_import(
             counterparty=row.description,
             category=category,
             category_source=category_source,
-            status="pending_review",
+            status="confirmed" if row.own_transfer else "pending_review",  # never counted, so nothing to review
             txn_ref_raw=row.ref,
             dedupe_flag="possible_duplicate" if flag else "none",
             import_batch_id=batch["id"],
         )
-        if hhmm:
-            conn.execute("UPDATE entries SET occurred_time = ?, account = ? WHERE id = ?", (hhmm, account, entry_id))
+        conn.execute(
+            "UPDATE entries SET occurred_time = ?, account = ?, own_transfer = ? WHERE id = ?",
+            (hhmm, account, int(row.own_transfer), entry_id),
+        )
         created += 1
         flagged += 1 if flag else 0
         if row.refund_of is not None and (original := _original_of(conn, user_id, row)):
@@ -265,6 +299,7 @@ def run_import(
             conn.execute("UPDATE entries SET offset_with = ? WHERE id = ?", (entry_id, original))
             offset += 1
 
+    pair_own_transfers(conn, user_id)
     result = {
         "created": created,
         "flagged": flagged,

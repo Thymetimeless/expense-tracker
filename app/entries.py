@@ -16,7 +16,8 @@ def now_iso() -> str:
 
 # Entries that cancel out with a live partner (a refund and its payment) do not count in totals.
 # Self-healing: if the partner is rejected or deleted the entry counts again.
-NOT_OFFSET = "(offset_with IS NULL OR offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected'))"
+# Own transfers (between the owner's accounts) never count either.
+NOT_OFFSET = "(own_transfer = 0 AND (offset_with IS NULL OR offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected')))"
 
 
 PAYMENTS = ("card", "cash", "qr", "transfer")

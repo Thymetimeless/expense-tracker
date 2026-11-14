@@ -206,7 +206,7 @@ def _read_kplus(pdf) -> list[list[str]]:
             out_total, out_count = out_total - change, out_count + 1
         else:
             in_total, in_count = in_total + change, in_count + 1
-        withdrawal, deposit = ("", "") if own else (_money(-change), "") if change < 0 else ("", _money(change))
+        withdrawal, deposit = (_money(-change), "") if change < 0 else ("", _money(change))
         refund = change > 0 and row.kind.lower().startswith(_K_REFUNDS)
         table.append(
             [row.when.isoformat(), row.time, row.kind, payee, withdrawal, deposit, _money(row.balance), reference,
@@ -296,7 +296,7 @@ def _read_truemoney(pdf) -> list[list[str]]:
         previous = row.balance
         own = row.amount > 0 and row.details.lower().startswith(_T_OWN_SOURCES)
         reference = _unique(f"TMN{last4}{row.when:%Y%m%d}{row.time.replace(':', '')}{row.balance}", seen)
-        withdrawal, deposit = ("", "") if own else (_money(-row.amount), "") if row.amount < 0 else ("", _money(row.amount))
+        withdrawal, deposit = (_money(-row.amount), "") if row.amount < 0 else ("", _money(row.amount))
         table.append(
             [row.when.isoformat(), row.time, row.kind, row.details, withdrawal, deposit, _money(row.balance), reference,
              OWN_TRANSFER if own else ""]

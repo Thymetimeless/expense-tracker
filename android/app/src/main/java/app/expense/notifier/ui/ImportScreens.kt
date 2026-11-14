@@ -292,7 +292,7 @@ private fun DoneView(vm: AppViewModel, id: String, d: ImportDone, onReview: () -
                 r.amountDiffers.forEach { Text(it, fontSize = 13.sp, color = Tokens.Muted) }
             }
             if (r.offset > 0) Text("${r.offset} refunds matched to their payments", color = Tokens.Muted)
-            if (r.leftOut > 0) Text("${r.leftOut} moves between your own accounts left out", color = Tokens.Muted)
+            if (r.leftOut > 0) Text("${r.leftOut} moves between your own accounts kept but not counted", color = Tokens.Muted)
             if (r.skipped > 0) {
                 Text("${r.skipped} rows could not be read", color = Tokens.Muted)
                 r.skippedExamples.forEach { Text(it, fontSize = 13.sp, color = Tokens.Muted) }

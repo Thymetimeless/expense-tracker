@@ -202,20 +202,20 @@ def test_own_transfer_rules(kind, details, own):
     assert sp._k_is_own(row, "somchai jaidee", sp._k_payee(row)) is own
 
 
-def test_own_transfers_have_no_amount_and_are_counted_as_left_out():
+def test_own_transfers_keep_their_amount_and_are_marked():
     pdf = kplus(
         kline(100, "01-11-26", "", "Beginning Balance", "", "1,000.00", channel=""),
         kline(112, "02-11-26", "10:00", "Transfer Withdrawal", "100.00", "900.00", details="To X5678 MR. Somchai Jaid++"),
         kline(124, "02-11-26", "10:05", "Payment", "50.00", "850.00", details="Paid for Ref X5526 HOMEPRO"),
     )
     table = [sp.HEADERS, *sp._read_kplus(pdf)]
-    assert table[1][4:6] == ["", ""] and table[1][8] == statement.OWN_TRANSFER
+    assert table[1][4:6] == ["100.00", ""] and table[1][8] == statement.OWN_TRANSFER
     mapping = statement.guess_mapping(table)  # the fixed header maps without any help
     assert (mapping.amount_mode, mapping.debit_col, mapping.credit_col, mapping.description_col, mapping.ref_col) == (
         "split", 4, 5, 3, 7,
     )
     parsed = statement.apply_mapping(table, mapping, TODAY)
-    assert [(r.direction, r.amount_minor, r.description) for r in parsed.rows] == [("expense", 5000, "HOMEPRO")]
+    assert [(r.direction, r.amount_minor, r.own_transfer) for r in parsed.rows] == [("expense", 10000, True), ("expense", 5000, False)]
     assert parsed.left_out == 1 and parsed.skipped == []
 
 
@@ -246,7 +246,7 @@ def test_truemoney_rows_signs_references_and_own_top_ups():
             tline(136, "05/11/2026", "19:55:09", "เงินออก", "-3.00", "0812345678", "80.75", "77.75"),
         )
     )
-    assert [(r[4], r[5], r[8]) for r in table] == [("", "", statement.OWN_TRANSFER), ("59.00", "", ""), ("3.00", "", "")]
+    assert [(r[4], r[5], r[8]) for r in table] == [("", "59.00", statement.OWN_TRANSFER), ("59.00", "", ""), ("3.00", "", "")]
     assert table[1][3] == "im_disablesettle_0100 5204282"  # the wrapped second line is joined
     assert table[2][3] == "0812345678"  # a number in the details column is not mistaken for an amount
     assert table[1][7] == "TMN2815" "20261101" "123459" "8075"

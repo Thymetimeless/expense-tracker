@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 MAX_BYTES = 5 * 1024 * 1024
-OWN_TRANSFER = "own transfer"  # cell value that makes apply_mapping leave a row out
+OWN_TRANSFER = "own transfer"  # cell value that makes apply_mapping mark a row as an own transfer (never counted)
 REFUND_OF = "refund of:"  # cell prefix: this income reverses an earlier expense whose payee starts with the rest
 MAX_ROWS = 5000
 MAX_COLS = 30
@@ -312,13 +312,14 @@ class ParsedRow:
     description: str | None
     ref: str | None
     refund_of: str | None = None  # payee prefix of the expense this row reverses (a refund), else None
+    own_transfer: bool = False  # money moved between the owner's own accounts
 
 
 @dataclass
 class ParseResult:
     rows: list[ParsedRow] = field(default_factory=list)
     skipped: list[tuple[int, str]] = field(default_factory=list)  # (line number, reason)
-    left_out: int = 0  # own transfers: money moved between the owner's own accounts, not income or expense
+    left_out: int = 0  # own transfers: money moved between the owner's own accounts, kept but never counted
 
 
 def _cell(row: list[str], index: int | None) -> str:
@@ -331,9 +332,7 @@ def apply_mapping(table: list[list[str]], mapping: Mapping, today: date) -> Pars
     latest = today + timedelta(days=1)
     for offset, row in enumerate(table[start:]):
         line = start + offset + 1
-        if OWN_TRANSFER in row:  # set by the PDF readers; such a row has no amount columns
-            result.left_out += 1
-            continue
+        own = OWN_TRANSFER in row  # set by the PDF readers: recorded, never counted
         flag = row[-1] if row and row[-1].lower().startswith(REFUND_OF) else ""
         when = parse_date(_cell(row, mapping.date_col), mapping.date_order)
         if when is None:
@@ -369,5 +368,6 @@ def apply_mapping(table: list[list[str]], mapping: Mapping, today: date) -> Pars
         description = _cell(row, mapping.description_col)[:200] or None
         ref = _cell(row, mapping.ref_col) or None
         refund_of = flag[len(REFUND_OF):].strip() if flag and direction == "income" else None
-        result.rows.append(ParsedRow(line, when, direction, minor, description, ref, refund_of))
+        result.rows.append(ParsedRow(line, when, direction, minor, description, ref, refund_of, own))
+        result.left_out += 1 if own else 0
     return result

@@ -448,6 +448,9 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     ALTER TABLE entries ADD COLUMN account TEXT;
     UPDATE entries SET account = substr(txn_ref_raw, 6, 4) WHERE txn_ref_raw GLOB 'KPLUS[0-9][0-9][0-9][0-9]*';
     """,
+    # Money moved between the owner's own accounts (a bank account to another, a TrueMoney top-up): kept as an
+    # entry, paired with the other side through offset_with when both are known, never counted.
+    "ALTER TABLE entries ADD COLUMN own_transfer INTEGER NOT NULL DEFAULT 0;",
 ]
 
 
