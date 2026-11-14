@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Reque
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import categories, config, db, entries, extract, imports, notify, recurring, security, statement, status
+from . import categories, config, db, entries, expected, extract, imports, notify, recurring, security, statement, status
 
 
 class LoginBody(BaseModel):
@@ -72,6 +72,7 @@ class RuleBody(BaseModel):
     start_date: str = ""
     end_date: str = ""
     auto_confirm: bool = False
+    wait_for_charge: bool = False
 
 
 class ActiveBody(BaseModel):
@@ -133,6 +134,14 @@ def account_name(digits: str) -> str:
     return config.kbank_account_names().get(digits) or f"...{digits}"
 
 
+def expected_state(row: sqlite3.Row) -> str | None:
+    """"due" while a recurring charge waits for the real payment, "late" once its window has passed, else None."""
+    if "expected" not in row.keys() or not row["expected"]:
+        return None
+    late = datetime.fromisoformat(row["occurred_on"]).date() + timedelta(days=expected.WINDOW_DAYS) < config.today()
+    return "late" if late else "due"
+
+
 def _owner_paid(row: sqlite3.Row) -> bool:
     return "payment_owner" in row.keys() and bool(row["payment_owner"])
 
@@ -160,6 +169,7 @@ def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
         "possible_duplicate": row["dedupe_flag"] == "possible_duplicate",
         "offset": bool(row["offset_with"]) if "offset_with" in keys else False,
         "own_transfer": bool(row["own_transfer"]) if "own_transfer" in keys else False,
+        "expected": expected_state(row),
         "uncounted": (
             "Own transfer" if "own_transfer" in keys and row["own_transfer"]
             else "Paid from TrueMoney" if "account" in keys and row["account"] == entries.UNCOUNTED_ACCOUNT else None
@@ -456,6 +466,7 @@ def make_router(get_db, ctx) -> APIRouter:
             "id": r["id"], "direction": r["direction"], "amount_minor": r["amount_minor"], "counterparty": r["counterparty"],
             "category": r["category"], "note": r["note"], "frequency": r["frequency"], "start_date": r["start_date"],
             "end_date": r["end_date"], "auto_confirm": bool(r["auto_confirm"]), "active": bool(r["active"]),
+            "wait_for_charge": bool(r["wait_for_charge"]),
             "next": r["next"].isoformat() if r["next"] else None,
         }  # fmt: skip
 
@@ -476,6 +487,7 @@ def make_router(get_db, ctx) -> APIRouter:
             "direction": body.direction, "amount": body.amount, "counterparty": body.counterparty.strip(),
             "category": body.category.strip(), "note": body.note.strip(), "frequency": body.frequency,
             "start_date": body.start_date, "end_date": body.end_date, "auto_confirm": "1" if body.auto_confirm else "",
+            "wait_for_charge": "1" if body.wait_for_charge else "",
         }  # fmt: skip
         clean, error = recurring.validate(values, config.today())
         if error:

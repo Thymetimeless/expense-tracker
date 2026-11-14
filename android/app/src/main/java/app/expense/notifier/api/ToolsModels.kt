@@ -40,6 +40,7 @@ data class Rule(
     val endDate: String?,
     val autoConfirm: Boolean,
     val active: Boolean,
+    val waitForCharge: Boolean = false,
     val next: String?,
 ) {
     companion object {
@@ -48,6 +49,7 @@ data class Rule(
             counterparty = o.str("counterparty"), category = o.str("category"), note = o.str("note"),
             frequency = o.getString("frequency"), startDate = o.getString("start_date"), endDate = o.str("end_date"),
             autoConfirm = o.getBoolean("auto_confirm"), active = o.getBoolean("active"), next = o.str("next"),
+            waitForCharge = o.optBoolean("wait_for_charge"),
         )
     }
 }
@@ -62,11 +64,12 @@ data class RuleDraft(
     val startDate: String = "",
     val endDate: String = "",
     val autoConfirm: Boolean = false,
+    val waitForCharge: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("direction", direction).put("amount", amount).put("counterparty", counterparty).put("category", category)
         .put("note", note).put("frequency", frequency).put("start_date", startDate).put("end_date", endDate)
-        .put("auto_confirm", autoConfirm)
+        .put("auto_confirm", autoConfirm).put("wait_for_charge", waitForCharge)
 }
 
 data class Rules(val rules: List<Rule>, val today: String)

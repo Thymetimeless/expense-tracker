@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import (
-    api, categories, categorize, config, db, dedupe, entries, extract, imports, ingest, kbank, notify, recurring, releases, security, statement,
+    api, categories, categorize, config, db, dedupe, entries, expected, extract, imports, ingest, kbank, notify, recurring, releases, security, statement,
     stats,
     status,
     truemoney,
@@ -509,8 +509,8 @@ def review_items(conn: sqlite3.Connection, user_id: int):
             similar_rows = conn.execute(
                 "SELECT id, occurred_on, occurred_on_estimated, occurred_time, card_check, counterparty, amount_minor, direction, status, txn_ref_raw "
                 "FROM entries "
-                "WHERE user_id = ? AND id != ? AND direction = ? AND amount_minor = ? "
-                "AND status != 'rejected' AND occurred_on BETWEEN ? AND ?",
+                "WHERE user_id = ? AND id != ? AND direction = ? AND amount_minor = ? AND status != 'rejected' "
+                "AND (occurred_on BETWEEN ? AND ? OR (expected = 1 AND occurred_on BETWEEN ? AND ?))",
                 (
                     user_id,
                     row["id"],
@@ -518,6 +518,8 @@ def review_items(conn: sqlite3.Connection, user_id: int):
                     row["amount_minor"],
                     (when - timedelta(days=1)).isoformat(),
                     (when + timedelta(days=1)).isoformat(),
+                    (when - timedelta(days=expected.WINDOW_DAYS)).isoformat(),  # an expected charge can be days off
+                    (when + timedelta(days=expected.WINDOW_DAYS)).isoformat(),
                 ),
             ).fetchall()
             similar = [
@@ -561,6 +563,10 @@ def merge_pending(conn: sqlite3.Connection, user_id: int, entry_id: str, target:
     ).fetchone()
     if other is None:
         raise HTTPException(status_code=404, detail="Entry to merge into was not found.")
+    if conn.execute("SELECT expected FROM entries WHERE id = ?", (other["id"],)).fetchone()["expected"]:
+        expected.fulfil(conn, other["id"], row["id"])  # the charge a recurring rule waited for
+        conn.commit()
+        return
     if row["source_item_id"]:
         entries.link_source(conn, other["id"], row["source_item_id"], "manual_matched")
         conn.execute(
@@ -1447,6 +1453,7 @@ def create_app(
         start_date: str = Form(""),
         end_date: str = Form(""),
         auto_confirm: str = Form(""),
+        wait_for_charge: str = Form(""),
         csrf: str = Form(""),
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
@@ -1456,6 +1463,7 @@ def create_app(
             "direction": direction, "amount": amount, "counterparty": counterparty.strip(),
             "category": category.strip(), "note": note.strip(), "frequency": frequency,
             "start_date": start_date, "end_date": end_date, "auto_confirm": auto_confirm,
+            "wait_for_charge": wait_for_charge,
         }  # fmt: skip
         clean, error = recurring.validate(values, config.today())
         if error:

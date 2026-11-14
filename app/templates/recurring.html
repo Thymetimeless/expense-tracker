@@ -15,7 +15,7 @@
       <div class="main">
         <span class="who">{{ r.counterparty or r.category or 'Unknown payee' }}</span>
         <span class="meta">{{ r.frequency }} from {{ r.start_date }}{% if r.end_date %} to {{ r.end_date }}{% endif %}{% if r.category %} &middot; {{ r.category }}{% endif %}</span>
-        <span class="meta">{% if not r.active %}Paused{% elif r.next %}Next: {{ r.next }}{% else %}Finished{% endif %}{% if r.auto_confirm %} &middot; confirms itself{% endif %}</span>
+        <span class="meta">{% if not r.active %}Paused{% elif r.next %}Next: {{ r.next }}{% else %}Finished{% endif %}{% if r.wait_for_charge %} &middot; waits for the charge{% elif r.auto_confirm %} &middot; confirms itself{% endif %}</span>
       </div>
       <div class="side">
         <span class="num {{ 'in' if r.direction == 'income' else 'out' }}">{{ '+' if r.direction == 'income' else '-' }}{{ r.amount_minor|money }}</span>
@@ -78,6 +78,7 @@
   </label>
 
   <label class="check"><input type="checkbox" name="auto_confirm" value="1" {% if values.auto_confirm %}checked{% endif %}> Confirm automatically (skip Review)</label>
+  <label class="check"><input type="checkbox" name="wait_for_charge" value="1" {% if values.wait_for_charge %}checked{% endif %}> Wait for the bank charge (the real payment fills it in)</label>
 
   <button type="submit" class="btn btn-primary">Save rule</button>
   <a class="btn btn-ghost" href="/more">Cancel</a>

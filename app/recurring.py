@@ -13,7 +13,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Iterator
 
-from . import categories, dedupe, entries
+from . import categories, dedupe, entries, expected
 from .money import parse_amount_minor
 
 FREQUENCIES = ("weekly", "monthly", "yearly")
@@ -81,7 +81,7 @@ def validate(values: dict, today: date) -> tuple[dict | None, str | None]:
     return {
         "direction": direction, "amount_minor": amount, "frequency": frequency, "start": start, "end": end,
         "counterparty": counterparty, "category": values.get("category", "").strip(), "note": note,
-        "auto_confirm": bool(values.get("auto_confirm")),
+        "auto_confirm": bool(values.get("auto_confirm")), "wait_for_charge": bool(values.get("wait_for_charge")),
     }, None  # fmt: skip
 
 
@@ -89,13 +89,13 @@ def create_rule(conn: sqlite3.Connection, user_id: int, clean: dict) -> int:
     category_id, category = categories.resolve(conn, user_id, clean["direction"], clean["category"])
     cursor = conn.execute(
         "INSERT INTO recurring_rules (user_id, direction, amount_minor, counterparty, category, category_id, "
-        "note, frequency, start_date, end_date, auto_confirm, active, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+        "note, frequency, start_date, end_date, auto_confirm, wait_for_charge, active, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
         (
             user_id, clean["direction"], clean["amount_minor"], clean["counterparty"] or None, category,
             category_id, clean["note"] or None, clean["frequency"], clean["start"].isoformat(),
             clean["end"].isoformat() if clean["end"] else None, 1 if clean["auto_confirm"] else 0,
-            entries.now_iso(),
+            1 if clean.get("wait_for_charge") else 0, entries.now_iso(),
         ),
     )  # fmt: skip
     conn.commit()
@@ -152,9 +152,12 @@ def generate_due(conn: sqlite3.Connection, today: date, user_id: int | None = No
     created = 0
     for rule in conn.execute(f"SELECT * FROM recurring_rules WHERE {where}", args).fetchall():
         end = date.fromisoformat(rule["end_date"]) if rule["end_date"] else None
+        waits = bool(rule["wait_for_charge"])
+        # A charge can come a few days early, so its expected entry is made that much ahead.
+        horizon = today + timedelta(days=expected.WINDOW_DAYS) if waits else today
         made = 0
         for when in occurrences(date.fromisoformat(rule["start_date"]), rule["frequency"], end):
-            if when > today or made >= MAX_PER_RUN:
+            if when > horizon or made >= MAX_PER_RUN:
                 break
             claimed = conn.execute(
                 "INSERT OR IGNORE INTO recurring_runs (rule_id, occurs_on, created_at) VALUES (?, ?, ?)",
@@ -162,12 +165,12 @@ def generate_due(conn: sqlite3.Connection, today: date, user_id: int | None = No
             ).rowcount
             if not claimed:
                 continue  # this occurrence was handled before
-            verdict = dedupe.classify(
+            verdict = None if waits else dedupe.classify(
                 conn,
                 rule["user_id"],
                 dedupe.Candidate(direction=rule["direction"], amount_minor=rule["amount_minor"], occurred_on=when),
             )
-            flagged = verdict.action == "review" or verdict.possible_duplicate
+            flagged = verdict is not None and (verdict.action == "review" or verdict.possible_duplicate)
             entry_id = entries.add_entry(
                 conn,
                 rule["user_id"],
@@ -177,14 +180,17 @@ def generate_due(conn: sqlite3.Connection, today: date, user_id: int | None = No
                 counterparty=rule["counterparty"],
                 category=rule["category"],
                 note=rule["note"],
-                status="confirmed" if rule["auto_confirm"] and not flagged else "pending_review",
+                status="confirmed" if waits or (rule["auto_confirm"] and not flagged) else "pending_review",
                 dedupe_flag="possible_duplicate" if flagged else "none",
             )
+            if waits:
+                conn.execute("UPDATE entries SET expected = 1 WHERE id = ?", (entry_id,))
             conn.execute(
                 "UPDATE recurring_runs SET entry_id = ? WHERE rule_id = ? AND occurs_on = ?",
                 (entry_id, rule["id"], when.isoformat()),
             )
             made += 1
             created += 1
+        expected.settle(conn, rule["user_id"])  # a charge that came before its expected entry
         conn.commit()
     return created

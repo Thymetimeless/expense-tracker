@@ -24,7 +24,8 @@ data class Entry(
     val source: String?,
     val possibleDuplicate: Boolean,
     val offset: Boolean,
-    val uncounted: String? = null,  // why the entry is in no total ("Own transfer", "Paid from TrueMoney")
+    val uncounted: String? = null,
+    val expected: String? = null,  // "due": a recurring charge waiting for the real payment, "late": past its window  // why the entry is in no total ("Own transfer", "Paid from TrueMoney")
     val categoryColor: String? = null,
     val cardWaitUntil: String? = null,
     val time: String? = null,
@@ -50,6 +51,7 @@ data class Entry(
             possibleDuplicate = o.optBoolean("possible_duplicate"),
             offset = o.optBoolean("offset"),
             uncounted = o.str("uncounted"),
+            expected = o.str("expected"),
             categoryColor = o.str("category_color"),
             cardWaitUntil = o.str("card_wait_until"),
             time = o.str("time"),

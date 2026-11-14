@@ -457,6 +457,11 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
         SELECT es.entry_id FROM entry_sources es JOIN source_items s ON s.id = es.source_item_id
         WHERE s.sender_domain = 'th.co.truemoney.wallet');
     """,
+    # Expected charges: a recurring rule can make an entry that waits for the real bank charge (app/expected.py).
+    """
+    ALTER TABLE entries ADD COLUMN expected INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE recurring_rules ADD COLUMN wait_for_charge INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

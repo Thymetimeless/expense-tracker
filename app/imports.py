@@ -18,7 +18,7 @@ import sqlite3
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 
-from . import categorize, dedupe, entries, statement
+from . import categorize, dedupe, entries, expected, statement
 
 STALE_AFTER = timedelta(days=1)
 # Statement references: "KPLUS" or "TMN" + account (4 digits) + YYYYMMDD + HHMM + balance (statement_pdf).
@@ -156,7 +156,7 @@ def _merge_target(conn: sqlite3.Connection, user_id: int, row: statement.ParsedR
     best: tuple[timedelta, str] | None = None
     for r in conn.execute(
         "SELECT id, occurred_on, occurred_time, txn_ref FROM entries WHERE user_id = ? AND direction = ? "
-        "AND amount_minor = ? AND status != 'rejected' AND occurred_time IS NOT NULL AND import_batch_id IS NULL "
+        "AND amount_minor = ? AND status != 'rejected' AND occurred_time IS NOT NULL AND import_batch_id IS NULL AND expected = 0 "
         "AND occurred_on BETWEEN ? AND ?",
         (user_id, row.direction, row.amount_minor, (row.occurred_on - timedelta(days=1)).isoformat(),
          (row.occurred_on + timedelta(days=1)).isoformat()),
@@ -172,7 +172,7 @@ def _merge_target(conn: sqlite3.Connection, user_id: int, row: statement.ParsedR
     untimed = [
         r["id"] for r in conn.execute(
             "SELECT id, txn_ref FROM entries WHERE user_id = ? AND direction = ? AND amount_minor = ? "
-            "AND status != 'rejected' AND occurred_time IS NULL AND occurred_on_estimated = 0 AND import_batch_id IS NULL "
+            "AND status != 'rejected' AND occurred_time IS NULL AND occurred_on_estimated = 0 AND import_batch_id IS NULL AND expected = 0 "
             "AND occurred_on = ?",
             (user_id, row.direction, row.amount_minor, row.occurred_on.isoformat()),
         )
@@ -300,6 +300,7 @@ def run_import(
             offset += 1
 
     pair_own_transfers(conn, user_id)
+    expected.settle(conn, user_id)  # statement rows name the payee, so expected charges join by themselves
     result = {
         "created": created,
         "flagged": flagged,

@@ -92,7 +92,7 @@ fun RecurringScreen(vm: AppViewModel, onBack: () -> Unit) {
                                     fontSize = 14.sp, color = Tokens.Muted,
                                 )
                                 Text(
-                                    (if (!r.active) "Paused" else r.next?.let { "Next: $it" } ?: "Finished") + (if (r.autoConfirm) " · confirms itself" else ""),
+                                    (if (!r.active) "Paused" else r.next?.let { "Next: $it" } ?: "Finished") + (if (r.waitForCharge) " · waits for the charge" else if (r.autoConfirm) " · confirms itself" else ""),
                                     fontSize = 14.sp, color = Tokens.Muted,
                                 )
                             }
@@ -157,6 +157,13 @@ private fun AddRule(vm: AppViewModel, today: String, onSave: (RuleDraft, () -> U
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = d.autoConfirm, onCheckedChange = { d = d.copy(autoConfirm = it) })
                 Text("Confirm automatically (skip Review)", color = Tokens.Text)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = d.waitForCharge, onCheckedChange = { d = d.copy(waitForCharge = it) })
+                Column {
+                    Text("Wait for the bank charge", color = Tokens.Text)
+                    Text("The real payment fills it in. Same payee: joined by itself; amount only: you confirm in Review.", fontSize = 13.sp, color = Tokens.Muted)
+                }
             }
             AppButton("Save rule", { onSave(d) { d = RuleDraft(startDate = today) } }, Modifier.fillMaxWidth(), enabled = d.amount.isNotBlank())
             if (d.amount.isBlank()) Text("Enter an amount to save.", fontSize = 13.sp, color = Tokens.Muted)

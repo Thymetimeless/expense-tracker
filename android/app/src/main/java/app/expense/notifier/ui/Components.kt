@@ -391,6 +391,10 @@ fun EntryRow(
                     AccountText(e)
                     if (e.categorySuggested) Badge("Suggested", Tokens.AccentSoft, Tokens.Accent)
                     if (e.pending) Badge("Needs review", Tokens.WarnSoft, Tokens.Warn)
+                    when (e.expected) {
+                        "due" -> Badge("Waiting for the charge", Tokens.Soft, Tokens.Muted)
+                        "late" -> Badge("Not charged yet", Tokens.WarnSoft, Tokens.Warn)
+                    }
                     if (e.uncounted != null) Badge(e.uncounted, Tokens.AccentSoft, Tokens.Accent)
                     else if (e.offset) Badge("Offset", Tokens.AccentSoft, Tokens.Accent)
                     // Waiting for the bank's mail: until then the app cannot tell a transfer from a card payment.

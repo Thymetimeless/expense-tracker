@@ -14,7 +14,7 @@ import uuid
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import categorize, config, dedupe, entries, extract, kbank, mail, truemoney
+from . import categorize, config, dedupe, entries, expected, extract, kbank, mail, truemoney
 
 SUBJECT_KEEP_DAYS = 14
 
@@ -192,6 +192,7 @@ def _settle(
             entries.link_source(conn, same["id"], source_id, "matched")
             kbank.absorb(conn, same, found, hhmm, kind)
             entries.set_account(conn, same["id"], account)
+            expected.settle(conn, user_id)
             conn.commit()
             return "matched"
     candidate = dedupe.Candidate(
@@ -209,6 +210,7 @@ def _settle(
         source_id = record("matched", extraction=payload, entry_id=verdict.entry_id)
         entries.link_source(conn, verdict.entry_id, source_id, "matched")
         entries.set_account(conn, verdict.entry_id, account)
+        expected.settle(conn, user_id)
         conn.commit()
         return "matched"
 
@@ -239,6 +241,7 @@ def _settle(
         conn.execute("UPDATE entries SET card_check = 'transfer' WHERE id = ?", (entry_id,))
     entries.link_source(conn, entry_id, real_source, "created")
     entries.set_account(conn, entry_id, account)
+    expected.settle(conn, user_id)  # the charge a recurring rule waits for
     conn.commit()
     return "created"
 

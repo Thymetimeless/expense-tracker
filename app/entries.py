@@ -20,7 +20,7 @@ def now_iso() -> str:
 # owner counts the money when it goes into the wallet (the top-up from K PLUS), never takes it back out.
 UNCOUNTED_ACCOUNT = "TrueMoney"
 NOT_OFFSET = (
-    f"(own_transfer = 0 AND COALESCE(account, '') != '{UNCOUNTED_ACCOUNT}' "
+    f"(own_transfer = 0 AND expected = 0 AND COALESCE(account, '') != '{UNCOUNTED_ACCOUNT}' "
     "AND (offset_with IS NULL OR offset_with NOT IN (SELECT id FROM entries WHERE status != 'rejected')))"
 )
 
