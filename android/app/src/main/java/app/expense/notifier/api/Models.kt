@@ -24,7 +24,7 @@ data class Entry(
     val source: String?,
     val possibleDuplicate: Boolean,
     val offset: Boolean,
-    val ownTransfer: Boolean = false,  // money moved between the owner's own accounts: shown, never counted
+    val uncounted: String? = null,  // why the entry is in no total ("Own transfer", "Paid from TrueMoney")
     val categoryColor: String? = null,
     val cardWaitUntil: String? = null,
     val time: String? = null,
@@ -49,7 +49,7 @@ data class Entry(
             source = o.str("source"),
             possibleDuplicate = o.optBoolean("possible_duplicate"),
             offset = o.optBoolean("offset"),
-            ownTransfer = o.optBoolean("own_transfer"),
+            uncounted = o.str("uncounted"),
             categoryColor = o.str("category_color"),
             cardWaitUntil = o.str("card_wait_until"),
             time = o.str("time"),

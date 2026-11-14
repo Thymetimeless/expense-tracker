@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Reque
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import categories, config, db, extract, imports, notify, recurring, security, statement, status
+from . import categories, config, db, entries, extract, imports, notify, recurring, security, statement, status
 
 
 class LoginBody(BaseModel):
@@ -160,6 +160,10 @@ def entry_json(row: sqlite3.Row, colors: dict | None = None) -> dict:
         "possible_duplicate": row["dedupe_flag"] == "possible_duplicate",
         "offset": bool(row["offset_with"]) if "offset_with" in keys else False,
         "own_transfer": bool(row["own_transfer"]) if "own_transfer" in keys else False,
+        "uncounted": (
+            "Own transfer" if "own_transfer" in keys and row["own_transfer"]
+            else "Paid from TrueMoney" if "account" in keys and row["account"] == entries.UNCOUNTED_ACCOUNT else None
+        ),  # why the entry is in no total
         "category_color": colors.get((row["category"] or "").lower()) if colors else None,
     }
 

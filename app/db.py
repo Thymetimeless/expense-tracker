@@ -451,6 +451,12 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     # Money moved between the owner's own accounts (a bank account to another, a TrueMoney top-up): kept as an
     # entry, paired with the other side through offset_with when both are known, never counted.
     "ALTER TABLE entries ADD COLUMN own_transfer INTEGER NOT NULL DEFAULT 0;",
+    # Entries made from TrueMoney notifications belong to the wallet, whose payments are not counted.
+    """
+    UPDATE entries SET account = 'TrueMoney' WHERE account IS NULL AND id IN (
+        SELECT es.entry_id FROM entry_sources es JOIN source_items s ON s.id = es.source_item_id
+        WHERE s.sender_domain = 'th.co.truemoney.wallet');
+    """,
 ]
 
 

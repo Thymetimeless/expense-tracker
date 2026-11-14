@@ -321,7 +321,7 @@ def process_notification(
         )  # fmt: skip
         return _settle(
             conn, record, user_id=user_id, found=found, fallback_date=wallet.at.date(), categorizer=categorizer,
-            kind=package, fallback_at=wallet.at,
+            kind=package, fallback_at=wallet.at, account=entries.UNCOUNTED_ACCOUNT,
         )
 
     if conn.execute(

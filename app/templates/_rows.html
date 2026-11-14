@@ -8,6 +8,7 @@
     <span class="meta">{% if show_date %}{{ e.occurred_on|short_day }}{% endif %}{% if e.category %}{% if show_date %} &middot; {% endif %}{{ e.category|cap }}{% if e.category_source %} <span class="badge src">Suggested</span>{% endif %}{% endif %}
       {% if e.status == 'pending_review' %}<span class="badge review">Needs review</span>{% endif %}
       {% if e.own_transfer %}<span class="badge src" title="Money moved between your own accounts: not counted">Own transfer</span>
+      {% elif e.account == 'TrueMoney' %}<span class="badge src" title="Counted when the wallet was topped up">Paid from TrueMoney</span>
       {% elif e.offset_with %}<span class="badge src" title="A refund and the payment it reverses cancel out">Offset</span>{% endif %}
       {% if e.source %}<span class="badge src">{{ e.source }}</span>{% endif %}</span>
     {% if e.note %}<span class="meta">{{ e.note }}</span>{% endif %}

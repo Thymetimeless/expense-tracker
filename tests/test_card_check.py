@@ -474,27 +474,38 @@ def test_a_statement_row_joins_a_lone_entry_without_a_time_on_its_day(conn):
     assert _statement(conn, (5000, "X", "KPLUS4567202612141300100000"))["flagged"] == 1
 
 
-def test_own_transfers_are_kept_paired_and_never_counted(conn):
+def test_own_transfers_pair_and_truemoney_counts_at_the_top_up(conn):
     from app import imports, statement
 
     batch = imports.get_batch(conn, 1, imports.create_batch(conn, 1, "two.pdf", [["x"]]))
     day = date(2026, 12, 14)
     parsed = statement.ParseResult(rows=[
-        statement.ParsedRow(1, day, "expense", 21500, "TRUE MONEY", "KPLUS4567202612141738100000", own_transfer=True),
-        statement.ParsedRow(2, day, "income", 21500, "debit_kbank", "TMN2815202612141738050000", own_transfer=True),
-        statement.ParsedRow(3, day, "expense", 21500, "7-Eleven", "TMN2815202612141740030000"),
+        statement.ParsedRow(1, day, "expense", 30000, "Me", "KPLUS4567202612141000100000", own_transfer=True),
+        statement.ParsedRow(2, day, "income", 30000, "Me", "KPLUS6655202612141000050000", own_transfer=True),
+        statement.ParsedRow(3, day, "expense", 21500, "TRUE MONEY", "KPLUS4567202612141738070000"),  # the top-up
+        statement.ParsedRow(4, day, "income", 21500, "debit_kbank", "TMN2815202612141738050000", own_transfer=True),
+        statement.ParsedRow(5, day, "expense", 21500, "7-Eleven", "TMN2815202612141740030000"),
     ])  # fmt: skip
-    result = imports.run_import(conn, 1, batch, statement.Mapping(), TODAY, parsed=parsed)
-    assert result["created"] == 3
-    rows = {r["counterparty"]: r for r in entries_of(conn)}
-    assert rows["TRUE MONEY"]["offset_with"] == rows["debit_kbank"]["id"]  # the two sides of the top-up are paired
-    assert (rows["debit_kbank"]["account"], rows["TRUE MONEY"]["status"]) == ("TrueMoney", "confirmed")
+    assert imports.run_import(conn, 1, batch, statement.Mapping(), TODAY, parsed=parsed)["created"] == 5
+    rows = {(r["counterparty"], r["direction"]): r for r in entries_of(conn)}
+    assert rows[("Me", "expense")]["offset_with"] == rows[("Me", "income")]["id"]  # CU -> K-eSavings, paired
+    assert rows[("7-Eleven", "expense")]["account"] == "TrueMoney"
     conn.execute("UPDATE entries SET status = 'confirmed'")
     conn.commit()
     totals = conn.execute(
         f"SELECT direction, SUM(amount_minor) FROM entries WHERE status = 'confirmed' AND {entries_not_offset()} GROUP BY 1"
     ).fetchall()
-    assert [tuple(t) for t in totals] == [("expense", 21500)]  # only the 7-Eleven payment counts
+    assert [tuple(t) for t in totals] == [("expense", 21500)]  # only the top-up counts
+
+
+def test_a_truemoney_payment_notification_belongs_to_the_wallet(conn):
+    assert ingest.process_notification(
+        conn, NoReader(), user_id=1, package="th.co.truemoney.wallet", title="Payment successful",
+        text="You paid ฿ 19.00 to 7-Eleven. Your balance is ฿ 111.75", posted_at=datetime.now(timezone.utc), key="t1",
+        today=TODAY,
+    ) == "created"  # fmt: skip
+    (row,) = entries_of(conn)
+    assert (row["account"], row["amount_minor"]) == ("TrueMoney", 1900)
 
 
 def entries_not_offset():

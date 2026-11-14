@@ -164,9 +164,7 @@ def _k_payee(row: _Row) -> str:
 
 
 def _k_is_own(row: _Row, holder: str, payee: str) -> bool:
-    squeezed = re.sub(r"\s+", "", row.details.lower())
-    if "truemoney" in squeezed and "truemoneyshop" not in squeezed:
-        return True  # a top-up of the TrueMoney wallet, counted in the wallet's own statement (a "TrueMoney Shop" is a real shop)
+    # A top-up of the TrueMoney wallet is not one: it counts as spending, and what the wallet pays is not counted.
     if re.match(r"^(?:from|to)\s", row.details, re.IGNORECASE):
         name = _name_key(payee)
         return len(name) >= 8 and holder.startswith(name)

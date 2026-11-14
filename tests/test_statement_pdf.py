@@ -187,8 +187,8 @@ def test_payee_cleaning(kind, channel, details, expected):
 @pytest.mark.parametrize(
     ("kind", "details", "own"),
     [
-        ("Direct Debit", "To X3589 TRUE MONEY CO.,LTD++ Ref X9936 TRUE MONEY CO., LTD (ODD)", True),
-        ("Payment", "Paid for Ref X2815 TrueMoney Wallet", True),
+        ("Direct Debit", "To X3589 TRUE MONEY CO.,LTD++ Ref X9936 TRUE MONEY CO., LTD (ODD)", False),
+        ("Payment", "Paid for Ref X2815 TrueMoney Wallet", False),  # a top-up counts as spending
         ("Payment", "Paid for Ref X1111 TrueMoney Shop (Joy)", False),  # a real shop that takes TrueMoney
         ("Transfer Withdrawal", "To X5678 MR. Somchai Jaid++", True),  # the holder's own other account
         ("Transfer Withdrawal", "To X5678 MS. SOMCHAI JAIDEE", True),
