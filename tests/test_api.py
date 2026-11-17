@@ -386,3 +386,17 @@ def test_income_can_count_in_the_next_month(client):
     assert client.get("/api/home?month=2026-11").json()["income"] == 2000000
     moved_back = client.put(f"/api/entries/{row['id']}", json={**salary, "counts_next_month": False}, headers=headers).json()
     assert moved_back["counts_in"] is None
+
+
+def test_the_remember_switch_syncs_the_payee_and_an_old_app_leaves_it_alone(client):
+    headers = sign_in(client)
+    client.post("/api/entries", json=entry(occurred_on="2026-10-01", category="shopping"), headers=headers)
+    client.post("/api/entries", json=entry(remember_category=True), headers=headers)
+    rows = [r for d in client.get("/api/entries?month=2026-10").json()["days"] for r in d["rows"]]
+    assert rows[0]["category"] == "food"  # the older Cafe entry follows the switch
+    detail = client.get(f"/api/entries/{rows[0]['id']}").json()
+    assert detail["remember_category"] is True
+    client.put(f"/api/entries/{rows[0]['id']}", json=entry(occurred_on="2026-10-01"), headers=headers)  # no field: an older app
+    assert client.get(f"/api/entries/{rows[0]['id']}").json()["remember_category"] is True
+    client.put(f"/api/entries/{rows[0]['id']}", json=entry(occurred_on="2026-10-01", remember_category=False), headers=headers)
+    assert client.get(f"/api/entries/{rows[0]['id']}").json()["remember_category"] is False

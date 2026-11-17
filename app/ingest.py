@@ -191,6 +191,7 @@ def _settle(
             source_id = record("matched", extraction=payload, entry_id=same["id"])
             entries.link_source(conn, same["id"], source_id, "matched")
             kbank.absorb(conn, same, found, hhmm, kind)
+            categorize.fill_missing(conn, user_id, same["id"], categorizer)  # the payee may only arrive now
             entries.set_account(conn, same["id"], account)
             expected.settle(conn, user_id)
             conn.commit()

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Reque
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import categories, config, db, entries, expected, extract, imports, notify, recurring, security, statement, status
+from . import categories, categorize, config, db, entries, expected, extract, imports, notify, recurring, security, statement, status
 
 
 class LoginBody(BaseModel):
@@ -34,6 +34,7 @@ class EntryBody(BaseModel):
     note: str = ""
     payment: str = ""  # card, cash, qr, transfer or empty
     counts_next_month: bool = False  # income only: count it in the month after its date
+    remember_category: bool | None = None  # always use this category for this payee (None: an older app, leave rules alone)
 
 
 class ModeBody(BaseModel):
@@ -212,7 +213,7 @@ def make_router(get_db, ctx) -> APIRouter:
             "note": body.note.strip(),
             "payment": body.payment.strip(),
             "counts_next_month": "1" if body.counts_next_month else "",
-        }
+        } | ({} if body.remember_category is None else {"remember_category": "1" if body.remember_category else ""})
 
     # ---- session ---------------------------------------------------------------------------
 
@@ -296,6 +297,7 @@ def make_router(get_db, ctx) -> APIRouter:
             "ref": row["txn_ref_raw"],
             "time": row["occurred_time"],
             "sources": m.entry_sources(conn, user["id"], entry_id),
+            "remember_category": categorize.owner_rule(conn, user["id"], row["counterparty"], row["direction"]),
         }
 
     @router.get("/review")

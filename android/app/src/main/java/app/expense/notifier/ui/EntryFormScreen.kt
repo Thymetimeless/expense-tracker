@@ -26,6 +26,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -80,7 +81,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 detail = full
                 val e = full.entry
                 draft = EntryDraft(e.direction, Format.plain(e.amountMinor), e.occurredOn, e.counterparty.orEmpty(), e.category.orEmpty(), e.note.orEmpty(), (e.payment ?: e.cardCheck?.takeIf { it == "card" || it == "transfer" }).orEmpty(),
-                    countsNextMonth = e.countsIn != null)
+                    countsNextMonth = e.countsIn != null, rememberCategory = full.rememberCategory)
             } catch (e: ApiException) {
                 loadError = e.message
             }
@@ -99,6 +100,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 EntryFields(vm, d) { draft = it }
+                RememberCategorySwitch(d) { draft = it }
                 AppButton(
                     if (editing) "Save changes" else "Save",
                     onClick = {
@@ -232,6 +234,19 @@ fun CategoryPicker(vm: AppViewModel, direction: String?, value: String, label: S
             }
         }
     } }
+}
+
+/** "Always use this category for <payee>": on saving, every entry of that payee gets the category, and new ones arrive with it. */
+@Composable
+fun RememberCategorySwitch(d: EntryDraft, onChange: (EntryDraft) -> Unit) {
+    val usable = d.counterparty.isNotBlank() && d.category.isNotBlank()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Switch(checked = usable && d.rememberCategory == true, enabled = usable, onCheckedChange = { onChange(d.copy(rememberCategory = it)) })
+        Text(
+            if (usable) "Always use this category for ${d.counterparty.trim()}" else "Always use this category for this payee (needs a payee and a category)",
+            color = if (usable) Tokens.Text else Tokens.Muted, fontSize = 14.sp,
+        )
+    }
 }
 
 /** The fields of an entry: type switch, amount, date, payee, category and note. Used by Add/Edit, receipts and mails. */

@@ -266,6 +266,7 @@ def run_import(
                 "occurred_time = COALESCE(occurred_time, ?), own_transfer = MAX(own_transfer, ?), updated_at = ? WHERE id = ?",
                 (account, row.description or None, candidate.txn_ref, row.ref, hhmm, int(row.own_transfer), _now(), target),
             )
+            categorize.fill_missing(conn, user_id, target)  # rule or history only
             used.add(target)
             if verdict.action == "duplicate":
                 duplicates += 1

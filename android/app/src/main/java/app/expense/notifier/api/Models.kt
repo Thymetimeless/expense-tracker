@@ -68,7 +68,7 @@ data class Entry(
 data class EntrySource(val label: String, val at: String?)
 
 /** An entry opened on its own: the entry plus where it came from, its reference and its exact time. */
-data class EntryDetail(val entry: Entry, val ref: String?, val time: String?, val sources: List<EntrySource>)
+data class EntryDetail(val entry: Entry, val ref: String?, val time: String?, val sources: List<EntrySource>, val rememberCategory: Boolean = false)
 
 data class SubTotal(val name: String, val total: Long)
 
@@ -277,11 +277,14 @@ data class EntryDraft(
     val payment: String = "",
     /** Income only: count it in the month after its date (a salary paid on the last day). */
     val countsNextMonth: Boolean = false,
+    /** "Always use this category for this payee". Null: not shown or not touched, so the server leaves the rule alone. */
+    val rememberCategory: Boolean? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("direction", direction).put("amount", amount).put("occurred_on", occurredOn)
         .put("counterparty", counterparty).put("category", category).put("note", note).put("payment", payment)
         .put("counts_next_month", countsNextMonth)
+        .apply { rememberCategory?.let { put("remember_category", it) } }
 }
 
 data class AddResult(val duplicate: Boolean, val month: String)

@@ -1,6 +1,7 @@
 """Suggest a category for a new pending entry.
 
-Order: a remembered rule for this payee, then the owner's confirmed history, then `agy` (Gemini).
+Order: a remembered rule for this payee (the owner's switch, or an earlier AI answer), then the owner's
+confirmed history, then `agy` (Gemini).
 Only the payee name, the direction and the owner's category names ever leave the server:
 never amounts, dates, references or mail text.
 """
@@ -96,10 +97,77 @@ def remember(
 
 
 def accept(conn: sqlite3.Connection, user_id: int, entry: sqlite3.Row) -> None:
-    """The owner confirmed or edited this entry: its category becomes the rule for the payee."""
+    """The owner confirmed or edited this entry: its category is no longer a suggestion.
+
+    Remembering the payee is the owner's explicit choice (`set_owner_rule`), never a side effect of confirming.
+    """
     conn.execute("UPDATE entries SET category_source = NULL WHERE id = ?", (entry["id"],))
-    if entry["category_id"]:
-        remember(conn, user_id, entry["counterparty"], entry["direction"], entry["category_id"], "owner")
+
+
+def _same_payee_entries(conn: sqlite3.Connection, user_id: int, pattern: str, direction: str) -> list[sqlite3.Row]:
+    rows = conn.execute(
+        "SELECT id, counterparty FROM entries WHERE user_id = ? AND direction = ? AND status != 'rejected' "
+        "AND instr(lower(counterparty), ?) > 0",
+        (user_id, direction, pattern),
+    ).fetchall()
+    return [r for r in rows if normalize_payee(r["counterparty"]) == pattern]
+
+
+def owner_rule(conn: sqlite3.Connection, user_id: int, payee: str | None, direction: str) -> bool:
+    """True when the owner asked to always use one category for this payee."""
+    pattern = normalize_payee(payee)
+    return pattern is not None and conn.execute(
+        "SELECT 1 FROM category_rules WHERE user_id = ? AND direction = ? AND pattern = ? AND source = 'owner' "
+        "AND category_id IS NOT NULL",
+        (user_id, direction, pattern),
+    ).fetchone() is not None
+
+
+def set_owner_rule(conn: sqlite3.Connection, user_id: int, entry: sqlite3.Row, on: bool) -> int:
+    """The owner's switch "always use this category for this payee". The caller commits.
+
+    On: remember the entry's category and give it to every entry with the same payee and direction (any status
+    except rejected, any month). Off: forget the rule; entries keep the categories they have. Returns how many
+    other entries changed.
+    """
+    pattern = normalize_payee(entry["counterparty"])
+    if pattern is None:
+        return 0
+    if not on or not entry["category_id"]:
+        conn.execute(
+            "DELETE FROM category_rules WHERE user_id = ? AND direction = ? AND pattern = ? AND source = 'owner'",
+            (user_id, entry["direction"], pattern),
+        )
+        return 0
+    remember(conn, user_id, entry["counterparty"], entry["direction"], entry["category_id"], "owner")
+    changed = 0
+    for row in _same_payee_entries(conn, user_id, pattern, entry["direction"]):
+        changed += conn.execute(
+            "UPDATE entries SET category = ?, category_id = ?, category_source = NULL, updated_at = ? "
+            "WHERE id = ? AND id != ? AND (category_id IS NOT ? OR category_source IS NOT NULL)",
+            (entry["category"], entry["category_id"], _now(), row["id"], entry["id"], entry["category_id"]),
+        ).rowcount
+    return changed
+
+
+def fill_missing(
+    conn: sqlite3.Connection, user_id: int, entry_id: str, categorizer: Categorizer | None = None
+) -> None:
+    """A later source gave this entry its payee (a LINE movement has none): suggest a category now. The caller commits."""
+    row = conn.execute(
+        "SELECT counterparty, direction, category_id FROM entries WHERE id = ? AND user_id = ? AND status != 'rejected'",
+        (entry_id, user_id),
+    ).fetchone()
+    if row is None or row["category_id"] or not row["counterparty"]:
+        return
+    name, source = suggest(conn, user_id, row["counterparty"], row["direction"], categorizer)
+    if name is None:
+        return
+    category_id, name = categories.resolve(conn, user_id, row["direction"], name)
+    conn.execute(
+        "UPDATE entries SET category = ?, category_id = ?, category_source = ? WHERE id = ?",
+        (name, category_id, source, entry_id),
+    )
 
 
 def _ai_calls_today(conn: sqlite3.Connection) -> int:
@@ -143,7 +211,6 @@ def suggest(
             (user_id, direction, pattern),
         ):
             if normalize_payee(row["counterparty"]) == pattern:
-                remember(conn, user_id, payee, direction, row["category_id"], "owner")
                 return row["name"], "history"
 
         if categorizer is None:

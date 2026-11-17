@@ -32,6 +32,7 @@ fun ApiClient.entryDetail(id: String): EntryDetail {
     return EntryDetail(
         Entry.parse(o), o.str("ref"), o.str("time"),
         o.list("sources").map { EntrySource(it.getString("label"), it.str("at")) },
+        o.optBoolean("remember_category", false),
     )
 }
 

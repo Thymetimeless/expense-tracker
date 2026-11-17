@@ -77,8 +77,7 @@ def test_confirmed_history_is_used_without_asking(conn):
     ai = FakeAI("transport")
     notify(conn, ai, payee="COFFEE BEAN #12")
     assert entry_for(conn, "COFFEE BEAN #12")["category"] == "food" and ai.calls == []
-    rule = conn.execute("SELECT source FROM category_rules WHERE pattern = 'coffee bean'").fetchone()
-    assert rule["source"] == "owner"
+    assert conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 0  # remembering is the owner's switch
 
 
 def test_none_answer_is_remembered_for_30_days(conn):
@@ -138,19 +137,79 @@ def test_rules_are_per_user(conn):
     assert categorize.suggest(conn, other, "Grab", "expense") == (None, None)
 
 
-def test_owner_confirming_or_editing_sets_the_rule_and_clears_the_badge(authed, db_file):
+def test_owner_confirming_clears_the_badge_but_sets_no_rule(authed, db_file):
     conn = db.connect(db_file)
     ai = FakeAI("food")
     notify(conn, ai, payee="Noodle House")
+    conn.execute("DELETE FROM category_rules")  # the AI answer's own rule
+    conn.commit()
     entry = entry_for(conn, "Noodle House")
     token = csrf_from(authed.get("/").text)
     assert authed.post(f"/entries/{entry['id']}/confirm", data={"csrf": token}, follow_redirects=False).status_code == 303
     conn.close()
     conn = db.connect(db_file)
     row = conn.execute("SELECT category_source FROM entries WHERE counterparty = 'Noodle House'").fetchone()
-    rule = conn.execute("SELECT source FROM category_rules WHERE pattern = 'noodle house'").fetchone()
-    assert row["category_source"] is None and rule["source"] == "owner"
+    assert row["category_source"] is None
+    assert conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 0
     conn.close()
+
+
+def add(conn, payee, category=None, direction="expense", status="confirmed", day=1):
+    entry_id = entries.add_entry(conn, 1, direction=direction, amount_minor=1000 + day, occurred_on=date(2026, 11, day),
+                                 counterparty=payee, category=category, status=status)  # fmt: skip
+    conn.commit()
+    return entry_id
+
+
+def category_of(conn, entry_id):
+    return conn.execute("SELECT category, category_source FROM entries WHERE id = ?", (entry_id,)).fetchone()[:]
+
+
+def test_the_switch_on_remembers_and_syncs_every_entry_of_the_payee(conn):
+    old = add(conn, "Grab", "food", day=1)
+    pending = add(conn, "GRAB", status="pending_review", day=2)
+    conn.execute("UPDATE entries SET category = 'shopping', category_source = 'ai' WHERE id = ?", (pending,))
+    income = add(conn, "Grab", direction="income", day=3)
+    other = add(conn, "Grab Food", day=4)
+    rejected = add(conn, "Grab", status="rejected", day=5)
+    mine = add(conn, "Grab", "transport", day=6)
+    row = conn.execute("SELECT * FROM entries WHERE id = ?", (mine,)).fetchone()
+    assert categorize.set_owner_rule(conn, 1, row, True) == 2
+    assert category_of(conn, old) == ("transport", None)
+    assert category_of(conn, pending) == ("transport", None)
+    assert category_of(conn, income)[0] is None and category_of(conn, other)[0] is None
+    assert category_of(conn, rejected)[0] is None
+    assert categorize.owner_rule(conn, 1, "grab", "expense") and not categorize.owner_rule(conn, 1, "Grab", "income")
+    assert categorize.suggest(conn, 1, "Grab #12", "expense") == ("transport", "rule")  # the next one arrives with it
+
+
+def test_the_switch_off_forgets_the_rule_and_keeps_categories(conn):
+    mine = add(conn, "Grab", "transport", day=1)
+    old = add(conn, "Grab", "food", day=2)
+    row = conn.execute("SELECT * FROM entries WHERE id = ?", (mine,)).fetchone()
+    categorize.set_owner_rule(conn, 1, row, True)
+    categorize.set_owner_rule(conn, 1, row, False)
+    assert not categorize.owner_rule(conn, 1, "Grab", "expense")
+    assert category_of(conn, old)[0] == "transport"
+
+
+def test_a_payee_that_arrives_later_gets_a_category(conn, monkeypatch):
+    from tests.test_card_check import FakeMail, line
+    from tests.test_mail import make_raw
+    from app import mail
+
+    monkeypatch.setenv("EXPENSE_CARD_HOLD_HOURS", "1000000")
+    assert line(conn) == "created"  # KBank Live: no payee
+    entry = conn.execute("SELECT * FROM entries").fetchone()
+    assert entry["counterparty"] is None and entry["category"] is None
+    parsed = mail.parse_message(make_raw(subject="Your receipt", body="Total 25.00 THB", sender="shop@grab.com",
+                                         date="Mon, 14 Dec 2026 20:55:00 +0700"))  # fmt: skip
+    ai = FakeAI("transport")
+    found = {"counterparty": "Grab", "occurred_time": "20:51"}
+    assert ingest.process_message(conn, FakeMail(**found), user_id=1, account_id=1, external_id="g1", parsed=parsed,
+                                  today=date(2026, 12, 14), categorizer=ai) == "matched"  # fmt: skip
+    row = conn.execute("SELECT counterparty, category, category_source FROM entries").fetchone()
+    assert row[:] == ("Grab", "transport", "ai") and len(ai.calls) == 1
 
 
 FAKE_AGY = """

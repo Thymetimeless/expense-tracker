@@ -162,8 +162,16 @@ def insert_entry(
     )
     if clean.get("counts_in"):
         conn.execute("UPDATE entries SET counts_in = ? WHERE id = ?", (clean["counts_in"], entry_id))
+    apply_remember_switch(conn, user_id, entry_id, values)
     conn.commit()
     return bool(same)
+
+
+def apply_remember_switch(conn: sqlite3.Connection, user_id: int, entry_id: str, values: dict) -> None:
+    """The app's "always use this category for this payee" switch. The website's form has no such switch."""
+    if "remember_category" in values:
+        row = conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
+        categorize.set_owner_rule(conn, user_id, row, bool(values["remember_category"]))
 
 
 def search_entries(conn: sqlite3.Connection, user_id: int, start: str, end: str, filters: dict):
@@ -400,6 +408,7 @@ def update_entry(conn: sqlite3.Connection, user_id: int, entry_id: str, row: sql
         ),
     )
     categorize.accept(conn, user_id, conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone())
+    apply_remember_switch(conn, user_id, entry_id, values)
     conn.commit()
 
 
