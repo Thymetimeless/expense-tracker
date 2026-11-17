@@ -290,6 +290,7 @@ def test_validate_keeps_a_short_clean_description():
 def test_schema_and_prompt_ask_for_brand_and_description():
     assert "description" in extract.RECEIPT_SCHEMA["required"]
     assert "legal company name" in extract.SYSTEM_PROMPT and "never the product or service" in extract.SYSTEM_PROMPT
+    assert "letter for letter" in extract.SYSTEM_PROMPT and "Never fix its spelling" in extract.SYSTEM_PROMPT
 
 
 def test_validate_cleans_text():
