@@ -56,7 +56,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 
-private val MORE_PAGES = listOf("entries", "categories", "recurring", "devices", "import", "receipt", "status")
+private val MORE_PAGES = listOf("entries", "categories", "recurring", "devices", "import", "receipt", "status", "widget")
 
 object Routes {
     const val HOME = "home"
@@ -87,6 +87,9 @@ fun AppShell(vm: AppViewModel, username: String) {
     // The screens pad themselves for the status bar and the keyboard, so the Scaffold adds no system insets (it
     // used to, which doubled the gap at the top). The tab bar is hidden while the keyboard is open: it would
     // leave an empty band between the form and the keys.
+    androidx.compose.runtime.LaunchedEffect(vm.openRoute) {
+        vm.openRoute?.let { go(it); vm.openRoute = null }
+    }
     val keyboardOpen = WindowInsets.isImeVisible
     Scaffold(
         containerColor = Tokens.Bg,
@@ -121,6 +124,7 @@ fun AppShell(vm: AppViewModel, username: String) {
             composable(Routes.STATS) { StatsScreen(vm) }
             composable(Routes.MORE) { MoreScreen(username, vm.expenseOnly, vm::switchTracking, onOpen = { nav.navigate(it) }, onSignOut = vm::signOut) }
             composable("status") { StatusScreen(vm) { nav.popBackStack() } }
+            composable("widget") { WidgetSettingsScreen { nav.popBackStack() } }
             composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
             composable("recurring") { RecurringScreen(vm) { nav.popBackStack() } }
             composable("devices") { DevicesScreen(vm) { nav.popBackStack() } }
@@ -214,6 +218,7 @@ private fun MoreScreen(username: String, expenseOnly: Boolean, onMode: (Boolean)
                     Triple(Ic.Phone, "Phone sync" to "Notifications and photo albums", "devices"),
                     Triple(Ic.Review, "Status" to "Is everything working?", "status"),
                     Triple(Ic.Categories, "Categories" to "Add, rename, colour or hide", "categories"),
+                    Triple(Ic.Home, "Widget" to "Theme and look of the home-screen widget", "widget"),
                 )
                 rows.forEachIndexed { i, (icon, text, path) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 72.dp).height(1.dp).background(Tokens.Line))

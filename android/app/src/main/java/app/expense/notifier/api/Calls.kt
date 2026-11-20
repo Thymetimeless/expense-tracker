@@ -86,3 +86,6 @@ fun ApiClient.categories(current: String = ""): List<CategoryNode> {
     val groups: JSONArray = get("/api/categories" + query("current" to current)).getJSONArray("groups")
     return groups.objects().map { g -> CategoryNode(g.getString("name"), g.getString("direction"), g.str("color")) }
 }
+
+/** The home-screen widget's data as the raw JSON text (stored as is, parsed by WidgetData). */
+fun ApiClient.widget(): String = get("/api/widget").toString()

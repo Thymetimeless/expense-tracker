@@ -400,3 +400,31 @@ def test_the_remember_switch_syncs_the_payee_and_an_old_app_leaves_it_alone(clie
     assert client.get(f"/api/entries/{rows[0]['id']}").json()["remember_category"] is True
     client.put(f"/api/entries/{rows[0]['id']}", json=entry(occurred_on="2026-10-01", remember_category=False), headers=headers)
     assert client.get(f"/api/entries/{rows[0]['id']}").json()["remember_category"] is False
+
+
+def test_the_widget_shows_the_last_7_days_by_category_including_pending(client, db_file):
+    headers = sign_in(client)
+    today = config.today()
+    client.post("/api/entries", json=entry(amount="50.00", category="food"), headers=headers)
+    client.post("/api/entries", json=entry(amount="20.00", category=""), headers=headers)
+    client.post("/api/entries", json=entry(amount="99.00", occurred_on=(today - timedelta(days=7)).isoformat()), headers=headers)  # 8 days ago
+    client.post("/api/entries", json=entry(direction="income", amount="1000.00", category=""), headers=headers)
+    conn = db.connect(db_file)
+    from app import entries as e
+
+    e.add_entry(conn, 1, direction="expense", amount_minor=700, occurred_on=today - timedelta(days=1), status="pending_review")
+    e.add_entry(conn, 1, direction="expense", amount_minor=900, occurred_on=today, status="rejected")
+    own = e.add_entry(conn, 1, direction="expense", amount_minor=800, occurred_on=today)
+    conn.execute("UPDATE entries SET own_transfer = 1 WHERE id = ?", (own,))
+    conn.commit()
+    conn.close()
+    data = client.get("/api/widget").json()
+    assert data["today"] == today.isoformat() and len(data["days"]) == 7
+    assert [d["date"] for d in data["days"]][-1] == today.isoformat()
+    last = data["days"][-1]
+    assert last["total"] == 7000
+    assert [(p["name"], p["total"]) for p in last["parts"]] == [("food", 5000), ("No category", 2000)]
+    assert last["parts"][1]["color"] == "#94A3B8"
+    assert data["days"][-2]["total"] == 700  # pending counts
+    assert sum(d["total"] for d in data["days"]) == 7700  # 8 days ago, income, rejected and own transfer are out
+    assert data["pending_count"] == 1

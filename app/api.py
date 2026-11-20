@@ -269,6 +269,10 @@ def make_router(get_db, ctx) -> APIRouter:
         data["mail_problems"] = m.mail_problems(conn, user["id"])
         return data
 
+    @router.get("/widget")
+    def widget(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
+        return m.widget_data(conn, user["id"])
+
     @router.get("/entries")
     def list_entries(
         month: str | None = None,

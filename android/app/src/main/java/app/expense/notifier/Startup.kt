@@ -21,7 +21,10 @@ object Startup {
     fun onResume(activity: Activity) {
         askForPhotos(activity)
         Setup.refresh(activity)
-        if (Auth.cookie() != null) SendWorker.enqueue(activity)  // anything queued while signed out goes now
+        if (Auth.cookie() != null) {
+            SendWorker.enqueue(activity)  // anything queued while signed out goes now
+            app.expense.notifier.widget.WidgetWorker.refreshNow(activity)
+        }
     }
 
     fun onPermissionResult(activity: Activity, requestCode: Int) {

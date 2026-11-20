@@ -11,6 +11,7 @@ import app.expense.notifier.Auth
 import app.expense.notifier.MaintenanceWorker
 import app.expense.notifier.Prefs
 import app.expense.notifier.SendWorker
+import app.expense.notifier.widget.WidgetWorker
 import app.expense.notifier.api.ApiClient
 import app.expense.notifier.api.ApiException
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var auth: AuthState by mutableStateOf(AuthState.Checking)
         private set
     var pendingCount by mutableIntStateOf(0)
+    /** A screen the home-screen widget asked to open (Review or Add); AppShell goes there once signed in. */
+    var openRoute: String? by mutableStateOf(null)
     /** True when the account tracks expenses only: every screen then leaves income out. */
     var expenseOnly by mutableStateOf(false)
         private set
@@ -106,6 +109,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Call after any change (add, edit, confirm...): open screens reload and the Review badge is refreshed. */
     fun changed() {
         dataVersion++
+        WidgetWorker.refreshNow(getApplication())
         viewModelScope.launch {
             try {
                 val me = withContext(Dispatchers.IO) { api.me() }
@@ -136,6 +140,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Prefs(app).authFailed = false
         MaintenanceWorker.enqueueNow(app)
         SendWorker.enqueue(app)
+        WidgetWorker.refreshNow(app)
         return AuthState.SignedIn(username)
     }
 }

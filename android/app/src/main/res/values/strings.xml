@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">Daily spending</string>
+    <string name="widget_description">What you spent today and on each of the last 7 days, by category</string>
+</resources>

@@ -46,6 +46,26 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean("asked_photos", false)
         set(value) = prefs.edit().putBoolean("asked_photos", value).apply()
 
+    /** The last `/api/widget` answer, so the home-screen widget can draw without the network. */
+    var widgetData: String?
+        get() = prefs.getString("widget_data", null)
+        set(value) = prefs.edit().putString("widget_data", value).apply()
+
+    /** The widget's theme key (see WidgetThemes). */
+    var widgetTheme: String
+        get() = prefs.getString("widget_theme", "light") ?: "light"
+        set(value) = prefs.edit().putString("widget_theme", value).apply()
+
+    /** How solid the widget's background is (0-100), or -1 for the theme's own default. */
+    var widgetAlpha: Int
+        get() = prefs.getInt("widget_alpha", -1)
+        set(value) = prefs.edit().putInt("widget_alpha", value).apply()
+
+    /** Hide the amounts on the home screen until the big number is tapped. */
+    var widgetHide: Boolean
+        get() = prefs.getBoolean("widget_hide", false)
+        set(value) = prefs.edit().putBoolean("widget_hide", value).apply()
+
     var askedNotificationPermission: Boolean
         get() = prefs.getBoolean("asked_notifications", false)
         set(value) = prefs.edit().putBoolean("asked_notifications", value).apply()

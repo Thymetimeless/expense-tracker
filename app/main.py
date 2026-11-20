@@ -106,6 +106,37 @@ def pending_count(conn: sqlite3.Connection, user_id: int) -> int:
     ).fetchone()["n"]
 
 
+NO_CATEGORY_COLOR = "#94A3B8"  # grey, as on the Home donut
+UNCOLORED = "#64748B"  # a category without a colour of its own
+
+
+def widget_data(conn: sqlite3.Connection, user_id: int) -> dict:
+    """The home-screen widget: what was spent on each of the last 7 days (oldest first, today last), split by category.
+
+    Pending entries count too, because most entries wait for review and today would otherwise read 0. Own transfers,
+    TrueMoney wallet payments and expected charges are left out, as everywhere else.
+    """
+    today = config.today()
+    first = today - timedelta(days=6)
+    rows = conn.execute(
+        "SELECT e.occurred_on AS day, c.name AS name, c.color AS color, SUM(e.amount_minor) AS total FROM entries e "
+        "LEFT JOIN categories c ON c.id = e.category_id "
+        f"WHERE e.user_id = ? AND e.direction = 'expense' AND e.status IN ('confirmed', 'pending_review') AND {entries.NOT_OFFSET} "
+        "AND e.occurred_on BETWEEN ? AND ? GROUP BY e.occurred_on, e.category_id",
+        (user_id, first.isoformat(), today.isoformat()),
+    ).fetchall()
+    days = []
+    for i in range(7):
+        day = (first + timedelta(days=i)).isoformat()
+        parts = [
+            {"name": r["name"] or "No category", "color": (r["color"] or UNCOLORED) if r["name"] else NO_CATEGORY_COLOR, "total": r["total"]}
+            for r in rows if r["day"] == day
+        ]
+        parts.sort(key=lambda p: (p["name"] == "No category", -p["total"]))  # biggest first, "No category" last
+        days.append({"date": day, "total": sum(p["total"] for p in parts), "parts": parts})
+    return {"today": today.isoformat(), "pending_count": pending_count(conn, user_id), "days": days}
+
+
 def validate_entry_form(values: dict[str, str]) -> tuple[dict | None, str | None]:
     """Check the add/review form. Returns (clean values, None) or (None, message)."""
     direction = values["direction"]

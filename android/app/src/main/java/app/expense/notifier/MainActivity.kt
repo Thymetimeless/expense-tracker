@@ -37,7 +37,22 @@ class MainActivity : ComponentActivity() {
         val light = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = light, navigationBarStyle = light)
         Startup.onCreate(this)
+        if (savedInstanceState == null) vm.openRoute = opened(intent)
         setContent { ExpenseTheme { Root(vm) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        opened(intent)?.let { vm.openRoute = it }
+    }
+
+    /** The screen a widget button asked for: only Review and Add can be opened this way. */
+    private fun opened(intent: android.content.Intent?): String? =
+        intent?.getStringExtra(OPEN)?.takeIf { it == app.expense.notifier.ui.Routes.REVIEW || it == app.expense.notifier.ui.Routes.ADD }
+
+    companion object {
+        /** Intent extra naming the screen to open (set by the home-screen widget). */
+        const val OPEN = "open"
     }
 
     override fun onResume() {
