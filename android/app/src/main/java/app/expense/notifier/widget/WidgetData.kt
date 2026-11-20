@@ -64,9 +64,6 @@ object WidgetFormat {
     /** "Fri" */
     fun dayName(iso: String): String = LocalDate.parse(iso).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
 
-    /** "21" */
-    fun dayNumber(iso: String): String = LocalDate.parse(iso).dayOfMonth.toString()
-
     /** "Today · Fri 21 Nov" for today, "Sat 15 Nov" for another day. */
     fun label(iso: String, today: String): String {
         val d = LocalDate.parse(iso)

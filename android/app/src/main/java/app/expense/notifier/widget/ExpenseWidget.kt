@@ -66,7 +66,7 @@ private val DAY = ActionParameters.Key<String>("day")
 /** Opens a screen of the app: MainActivity reads this extra (see MainActivity.OPEN). */
 private val OPEN = ActionParameters.Key<String>(MainActivity.OPEN)
 
-private val PAD = 14.dp
+private val PAD = 12.dp
 private val GAP = 4.dp
 
 /**
@@ -179,7 +179,7 @@ private fun Spending(data: WidgetData, theme: WidgetTheme, picked: String?, hidd
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(GlanceModifier.defaultWeight().clickable(if (canHide) actionRunCallback<ToggleAmounts>() else openApp)) {
                 Text(WidgetFormat.label(day.date, data.today), style = style(theme.muted, 12), maxLines = 1)
-                Text(if (hidden) "฿•••" else WidgetFormat.big(day.total), style = style(theme.text, 30, bold = true), maxLines = 1)
+                Text(if (hidden) "฿•••" else WidgetFormat.big(day.total), style = style(theme.text, 28, bold = true), maxLines = 1)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
@@ -208,7 +208,7 @@ private fun Spending(data: WidgetData, theme: WidgetTheme, picked: String?, hidd
         }
 
         // The day's spending split by category (grey = no category), then the names only.
-        Spacer(GlanceModifier.height(9.dp))
+        Spacer(GlanceModifier.height(6.dp))
         val barHeight = 12.dp
         if (day.parts.isEmpty() || day.total <= 0) {
             Box(GlanceModifier.fillMaxWidth().height(barHeight).cornerRadius(6.dp).background(Color(theme.day))) {}
@@ -222,7 +222,7 @@ private fun Spending(data: WidgetData, theme: WidgetTheme, picked: String?, hidd
             )
         }
         if (size.height >= 175.dp) {  // the 4x2 default has no room for the names line
-            Spacer(GlanceModifier.height(6.dp))
+            Spacer(GlanceModifier.height(4.dp))
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 day.parts.take(4).forEach { part ->  // one child per name: Glance keeps only 10 children in a Row
                     Row(GlanceModifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -235,7 +235,7 @@ private fun Spending(data: WidgetData, theme: WidgetTheme, picked: String?, hidd
         }
 
         // The last 7 days as squares, today last and highlighted; a tap shows that day above.
-        Spacer(GlanceModifier.height(10.dp))
+        Spacer(GlanceModifier.height(6.dp))
         // Glance drops any child of a Row after the 10th, so the gap lives inside each tile instead of in 6 spacers.
         Row(GlanceModifier.fillMaxWidth()) {
             data.days.forEach { d ->
@@ -258,12 +258,9 @@ private fun DayTile(d: WidgetDay, today: String, shown: String, theme: WidgetThe
             .clickable(actionRunCallback<PickDay>(actionParametersOf(DAY to d.date))),
         contentAlignment = Alignment.Center,
     ) {
-        // A small square (a 4-column widget on a 5-column home screen) has room for two lines, not three.
-        val roomy = side >= 40.dp
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(WidgetFormat.dayName(d.date), style = style(if (isToday) theme.text else theme.muted, if (roomy) 10 else 9, bold = isToday), maxLines = 1)
-            if (roomy) Text(WidgetFormat.dayNumber(d.date), style = style(theme.muted, 9), maxLines = 1)
-            Text(if (hidden) "•••" else WidgetFormat.tile(d.total), style = style(theme.text, if (roomy) 12 else 10, bold = true), maxLines = 1)
+            Text(WidgetFormat.dayName(d.date), style = style(if (isToday) theme.text else theme.muted, 10, bold = isToday), maxLines = 1)
+            Text(if (hidden) "•••" else WidgetFormat.tile(d.total), style = style(theme.text, if (side >= 36.dp) 12 else 11, bold = true), maxLines = 1)
         }
     }
 }

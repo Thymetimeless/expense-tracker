@@ -51,7 +51,6 @@ class WidgetTest {
         assertEquals("1,234", WidgetFormat.tile(123400))
         assertEquals("12.3k", WidgetFormat.tile(1_234_500))
         assertEquals("Sat", WidgetFormat.dayName("2026-11-21"))
-        assertEquals("21", WidgetFormat.dayNumber("2026-11-21"))
         assertEquals("Today · Sat 21 Nov", WidgetFormat.label("2026-11-21", "2026-11-21"))
         assertEquals("Sun 15 Nov", WidgetFormat.label("2026-11-15", "2026-11-21"))
     }
