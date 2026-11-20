@@ -144,7 +144,8 @@ private fun Content() {
     val theme = WidgetThemes.resolve(context, prefs.widgetTheme)
     val alpha = prefs.widgetAlpha.takeIf { it >= 0 } ?: theme.alpha
     var root = GlanceModifier.fillMaxSize().cornerRadius(24.dp)
-    theme.background?.let { root = root.background(Color(WidgetThemes.withAlpha(it, alpha))) }
+    // A widget with no background gets One UI's own white card, so the see-through themes set an invisible one.
+    root = root.background(Color(theme.background?.let { WidgetThemes.withAlpha(it, alpha) } ?: 0x01000000))
     val data = WidgetData.parse(prefs.widgetData)
 
     Box(root.padding(PAD)) {
@@ -166,11 +167,11 @@ private fun Message(theme: WidgetTheme, text: String) {
 
 @Composable
 private fun Spending(data: WidgetData, theme: WidgetTheme, picked: String?, hidden: Boolean, canHide: Boolean) {
-    val size = LocalSize.current
     val context = LocalContext.current
+    val size = LocalSize.current  // One UI may shrink the drawn widget (hsResizeRatio), but it lays it out at this size
     val day = data.shown(picked)
     val inner = size.width - PAD * 2
-    val tile = ((inner - GAP * 6) / 7).coerceAtLeast(28.dp)
+    val tile = (inner - GAP * 6) / 7  // always 7 squares across, however narrow the widget
     val openApp = actionStartActivity<MainActivity>()
 
     Column(GlanceModifier.fillMaxSize()) {
@@ -220,24 +221,25 @@ private fun Spending(data: WidgetData, theme: WidgetTheme, picked: String?, hidd
                 contentScale = ContentScale.FillBounds,
             )
         }
-        if (size.height >= 150.dp) {
+        if (size.height >= 175.dp) {  // the 4x2 default has no room for the names line
             Spacer(GlanceModifier.height(6.dp))
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                day.parts.take(4).forEach { part ->
-                    Box(GlanceModifier.size(8.dp).cornerRadius(2.dp).background(Color(part.color))) {}
-                    Spacer(GlanceModifier.width(4.dp))
-                    Text(part.name.replaceFirstChar { it.uppercase() }, style = style(theme.muted, 11), maxLines = 1)
-                    Spacer(GlanceModifier.width(10.dp))
+                day.parts.take(4).forEach { part ->  // one child per name: Glance keeps only 10 children in a Row
+                    Row(GlanceModifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(GlanceModifier.size(8.dp).cornerRadius(2.dp).background(Color(part.color))) {}
+                        Spacer(GlanceModifier.width(4.dp))
+                        Text(part.name.replaceFirstChar { it.uppercase() }, style = style(theme.muted, 11), maxLines = 1)
+                    }
                 }
             }
         }
 
         // The last 7 days as squares, today last and highlighted; a tap shows that day above.
         Spacer(GlanceModifier.height(10.dp))
+        // Glance drops any child of a Row after the 10th, so the gap lives inside each tile instead of in 6 spacers.
         Row(GlanceModifier.fillMaxWidth()) {
-            data.days.forEachIndexed { i, d ->
-                if (i > 0) Spacer(GlanceModifier.width(GAP))
-                DayTile(d, data.today, day.date, theme, tile, hidden)
+            data.days.forEach { d ->
+                Box(GlanceModifier.defaultWeight().padding(horizontal = GAP / 2)) { DayTile(d, data.today, day.date, theme, tile, hidden) }
             }
         }
     }
@@ -252,14 +254,16 @@ private fun DayTile(d: WidgetDay, today: String, shown: String, theme: WidgetThe
         else -> theme.day
     }
     Box(
-        GlanceModifier.size(side).cornerRadius(11.dp).background(Color(fill))
+        GlanceModifier.fillMaxWidth().height(side).cornerRadius(11.dp).background(Color(fill))
             .clickable(actionRunCallback<PickDay>(actionParametersOf(DAY to d.date))),
         contentAlignment = Alignment.Center,
     ) {
+        // A small square (a 4-column widget on a 5-column home screen) has room for two lines, not three.
+        val roomy = side >= 40.dp
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(WidgetFormat.dayName(d.date), style = style(if (isToday) theme.text else theme.muted, 10, bold = isToday), maxLines = 1)
-            Text(WidgetFormat.dayNumber(d.date), style = style(theme.muted, 9), maxLines = 1)
-            Text(if (hidden) "•••" else WidgetFormat.tile(d.total), style = style(theme.text, 12, bold = true), maxLines = 1)
+            Text(WidgetFormat.dayName(d.date), style = style(if (isToday) theme.text else theme.muted, if (roomy) 10 else 9, bold = isToday), maxLines = 1)
+            if (roomy) Text(WidgetFormat.dayNumber(d.date), style = style(theme.muted, 9), maxLines = 1)
+            Text(if (hidden) "•••" else WidgetFormat.tile(d.total), style = style(theme.text, if (roomy) 12 else 10, bold = true), maxLines = 1)
         }
     }
 }

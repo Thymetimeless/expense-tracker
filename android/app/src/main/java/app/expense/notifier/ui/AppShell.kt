@@ -218,7 +218,7 @@ private fun MoreScreen(username: String, expenseOnly: Boolean, onMode: (Boolean)
                     Triple(Ic.Phone, "Phone sync" to "Notifications and photo albums", "devices"),
                     Triple(Ic.Review, "Status" to "Is everything working?", "status"),
                     Triple(Ic.Categories, "Categories" to "Add, rename, colour or hide", "categories"),
-                    Triple(Ic.Home, "Widget" to "Theme and look of the home-screen widget", "widget"),
+                    Triple(Ic.Home, "Widget" to "Home-screen widget theme", "widget"),
                 )
                 rows.forEachIndexed { i, (icon, text, path) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 72.dp).height(1.dp).background(Tokens.Line))
