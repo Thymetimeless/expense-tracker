@@ -32,12 +32,17 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     companion object {
+        /**
+         * Sends the queue now. REPLACE cancels a run waiting out its retry delay, so opening the app or a new
+         * notification after Tailscale comes back sends at once instead of after hours of backoff. A run cut off
+         * mid-send may post an item twice; the server ignores a notification it has already seen.
+         */
         fun enqueue(context: Context) {
             val request = OneTimeWorkRequestBuilder<SendWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("send-queue", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork("send-queue", ExistingWorkPolicy.REPLACE, request)
         }
     }
 }
