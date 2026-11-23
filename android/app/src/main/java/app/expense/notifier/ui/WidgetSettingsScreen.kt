@@ -39,6 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.expense.notifier.Prefs
 import app.expense.notifier.widget.ExpenseWidget
+import app.expense.notifier.widget.WidgetQr
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.expense.notifier.widget.WidgetThemes
 import kotlinx.coroutines.launch
 
@@ -52,6 +60,17 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
     var alpha by remember { mutableIntStateOf(prefs.widgetAlpha.takeIf { it >= 0 } ?: WidgetThemes.byKey(prefs.widgetTheme).alpha) }
     var hide by remember { mutableStateOf(prefs.widgetHide) }
     fun redraw() = scope.launch { ExpenseWidget.redraw(context) }
+    var qr by remember { mutableStateOf(WidgetQr.load(context, 400)) }
+    var qrError by remember { mutableStateOf<String?>(null) }
+    val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching { WidgetQr.save(context, uri) }.getOrDefault(false) }
+            qrError = if (saved) null else "That file could not be read as a picture."
+            qr = WidgetQr.load(context, 400)
+            ExpenseWidget.redraw(context)
+        }
+    }
     val theme = WidgetThemes.byKey(themeKey)
 
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -100,6 +119,27 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                     enabled = theme.background != null,
                 )
                 Text("Lower is more see-through. Android does not let widgets blur the wallpaper behind them.", fontSize = 13.sp, color = Tokens.Muted)
+            }
+        }
+        Panel {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Receive QR", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                Text(
+                    "Shown alone on a 2x2 widget and beside today's spending on 4x3 or bigger; tap it on the home screen to show it full screen. Pick a picture of the QR only (crop it first). It stays on this phone.",
+                    fontSize = 13.sp, color = Tokens.Muted,
+                )
+                qr?.let {
+                    Box(Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, Tokens.Line, RoundedCornerShape(12.dp)).padding(8.dp)) {
+                        Image(it.asImageBitmap(), contentDescription = "Receive money QR", modifier = Modifier.fillMaxSize())
+                    }
+                }
+                qrError?.let { ErrorBox(it) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppButton(if (qr == null) "Choose picture" else "Change picture", {
+                        pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    })
+                    if (qr != null) AppButton("Remove", { WidgetQr.remove(context); qr = null; redraw() }, kind = Kind.Ghost)
+                }
             }
         }
         Panel {

@@ -71,3 +71,15 @@ object WidgetFormat {
         return if (iso == today) "Today · $text" else text
     }
 }
+
+enum class WidgetLayout { QR_ONLY, TODAY_ONLY, QR_AND_SPENDING, SPENDING }
+
+/**
+ * Which layout fits the size the user dragged the widget to (dp), like the K PLUS widget: a narrow widget shows the
+ * receive-money QR alone (today's amount when no QR is set), a tall one puts the QR beside today's spending.
+ */
+fun layoutFor(widthDp: Float, heightDp: Float, hasQr: Boolean): WidgetLayout = when {
+    widthDp < 200f -> if (hasQr) WidgetLayout.QR_ONLY else WidgetLayout.TODAY_ONLY
+    heightDp >= 220f && hasQr -> WidgetLayout.QR_AND_SPENDING
+    else -> WidgetLayout.SPENDING
+}

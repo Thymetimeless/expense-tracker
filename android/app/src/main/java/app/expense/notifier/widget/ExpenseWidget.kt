@@ -55,6 +55,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.expense.notifier.MainActivity
 import app.expense.notifier.Prefs
+import app.expense.notifier.QrActivity
 import app.expense.notifier.R
 
 /** Per-widget state: the day the user tapped, whether hidden amounts are showing, and a counter that forces a redraw. */
@@ -147,12 +148,22 @@ private fun Content() {
     // A widget with no background gets One UI's own white card, so the see-through themes set an invisible one.
     root = root.background(Color(theme.background?.let { WidgetThemes.withAlpha(it, alpha) } ?: 0x01000000))
     val data = WidgetData.parse(prefs.widgetData)
+    val size = LocalSize.current  // One UI may shrink the drawn widget (hsResizeRatio), but it lays it out at this size
+    val layout = layoutFor(size.width.value, size.height.value, WidgetQr.exists(context))
+    val hidden = prefs.widgetHide && state[REVEALED] != true
 
     Box(root.padding(PAD)) {
         when {
+            layout == WidgetLayout.QR_ONLY -> Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                QrBox(minOf(size.width, size.height) - PAD * 2)  // the QR needs no spending data
+            }
             data == null -> Message(theme, if (prefs.authFailed) "Sign in to the app to see your spending." else "Open the app once to load your spending.")
             prefs.authFailed -> Message(theme, "Signed out. Open the app and sign in again.")
-            else -> Spending(data, theme, state[PICKED], hidden = prefs.widgetHide && state[REVEALED] != true, canHide = prefs.widgetHide)
+            layout == WidgetLayout.TODAY_ONLY -> Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Amount(data, data.shown(null), theme, hidden, prefs.widgetHide)
+            }
+            layout == WidgetLayout.QR_AND_SPENDING -> QrAndSpending(data, theme, state[PICKED], hidden, prefs.widgetHide)
+            else -> Spending(data, theme, state[PICKED], hidden, prefs.widgetHide)
         }
     }
 }
@@ -165,82 +176,131 @@ private fun Message(theme: WidgetTheme, text: String) {
     }
 }
 
+/** The receive-money QR on a white square (readable on every theme); a tap opens it full screen. */
+@Composable
+private fun QrBox(side: Dp) {
+    val context = LocalContext.current
+    val px = (side.value * context.resources.displayMetrics.density).toInt()
+    val bitmap = WidgetQr.load(context, px) ?: return
+    Box(
+        GlanceModifier.size(side).cornerRadius(12.dp).background(Color.White).padding(6.dp)
+            .clickable(actionStartActivity<QrActivity>()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(ImageProvider(bitmap), contentDescription = "Receive money QR", modifier = GlanceModifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    }
+}
+
+/** The day label and the big amount; with "hide amounts" a tap reveals them, otherwise it opens the app. */
+@Composable
+private fun Amount(data: WidgetData, day: WidgetDay, theme: WidgetTheme, hidden: Boolean, canHide: Boolean, modifier: GlanceModifier = GlanceModifier) {
+    Column(modifier.clickable(if (canHide) actionRunCallback<ToggleAmounts>() else actionStartActivity<MainActivity>())) {
+        Text(WidgetFormat.label(day.date, data.today), style = style(theme.muted, 12), maxLines = 1)
+        Text(if (hidden) "฿•••" else WidgetFormat.big(day.total), style = style(theme.text, 28, bold = true), maxLines = 1)
+    }
+}
+
+/** Review (with the waiting count) and +. */
+@Composable
+private fun Buttons(data: WidgetData, theme: WidgetTheme) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            GlanceModifier.height(36.dp).cornerRadius(12.dp).background(Color(theme.reviewBg)).padding(horizontal = 12.dp)
+                .clickable(actionStartActivity<MainActivity>(actionParametersOf(OPEN to "review"))),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Review", style = style(theme.reviewText, 13, bold = true))
+            if (data.pendingCount > 0) {
+                Spacer(GlanceModifier.width(6.dp))
+                Box(
+                    GlanceModifier.height(20.dp).cornerRadius(10.dp).background(Color(theme.badge)).padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (data.pendingCount > 99) "99+" else data.pendingCount.toString(), style = style(theme.badgeText, 11, bold = true)) }
+            }
+        }
+        Spacer(GlanceModifier.width(8.dp))
+        Box(
+            GlanceModifier.size(36.dp).cornerRadius(12.dp).background(Color(theme.plus))
+                .clickable(actionStartActivity<MainActivity>(actionParametersOf(OPEN to "add"))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(ImageProvider(R.drawable.widget_plus), contentDescription = "Add an entry", modifier = GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(color(theme.plusIcon)))
+        }
+    }
+}
+
+/** The 4x2 layout: amount and buttons on one line, then the bar and the 7 days. */
 @Composable
 private fun Spending(data: WidgetData, theme: WidgetTheme, picked: String?, hidden: Boolean, canHide: Boolean) {
-    val context = LocalContext.current
-    val size = LocalSize.current  // One UI may shrink the drawn widget (hsResizeRatio), but it lays it out at this size
+    val day = data.shown(picked)
+    Column(GlanceModifier.fillMaxSize()) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Amount(data, day, theme, hidden, canHide, GlanceModifier.defaultWeight())
+            Buttons(data, theme)
+        }
+        BarAndDays(data, day, theme, hidden, showNames = LocalSize.current.height >= 175.dp)  // 4x2 has no room for names
+    }
+}
+
+/** 4x3 and taller: the QR top-left with the amount and buttons beside it, then the bar and the 7 days. */
+@Composable
+private fun QrAndSpending(data: WidgetData, theme: WidgetTheme, picked: String?, hidden: Boolean, canHide: Boolean) {
+    val size = LocalSize.current
     val day = data.shown(picked)
     val inner = size.width - PAD * 2
-    val tile = (inner - GAP * 6) / 7  // always 7 squares across, however narrow the widget
-    val openApp = actionStartActivity<MainActivity>()
-
+    val tile = (inner - GAP * 6) / 7
+    // What is left above the bar (6 + 12 dp) and the tiles (6 dp + one tile), never more than half the width.
+    val qr = minOf(size.height - PAD * 2 - 30.dp - tile - 8.dp, inner / 2).coerceAtLeast(60.dp)
     Column(GlanceModifier.fillMaxSize()) {
-        // Today's (or the tapped day's) amount on the left; Review and + on the right.
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(GlanceModifier.defaultWeight().clickable(if (canHide) actionRunCallback<ToggleAmounts>() else openApp)) {
-                Text(WidgetFormat.label(day.date, data.today), style = style(theme.muted, 12), maxLines = 1)
-                Text(if (hidden) "฿•••" else WidgetFormat.big(day.total), style = style(theme.text, 28, bold = true), maxLines = 1)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    GlanceModifier.height(36.dp).cornerRadius(12.dp).background(Color(theme.reviewBg)).padding(horizontal = 12.dp)
-                        .clickable(actionStartActivity<MainActivity>(actionParametersOf(OPEN to "review"))),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Review", style = style(theme.reviewText, 13, bold = true))
-                    if (data.pendingCount > 0) {
-                        Spacer(GlanceModifier.width(6.dp))
-                        Box(
-                            GlanceModifier.height(20.dp).cornerRadius(10.dp).background(Color(theme.badge)).padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(if (data.pendingCount > 99) "99+" else data.pendingCount.toString(), style = style(theme.badgeText, 11, bold = true)) }
-                    }
-                }
-                Spacer(GlanceModifier.width(8.dp))
-                Box(
-                    GlanceModifier.size(36.dp).cornerRadius(12.dp).background(Color(theme.plus))
-                        .clickable(actionStartActivity<MainActivity>(actionParametersOf(OPEN to "add"))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(ImageProvider(R.drawable.widget_plus), contentDescription = "Add an entry", modifier = GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(color(theme.plusIcon)))
-                }
+            QrBox(qr)
+            Spacer(GlanceModifier.width(12.dp))
+            Column(GlanceModifier.defaultWeight()) {
+                Amount(data, day, theme, hidden, canHide)
+                Spacer(GlanceModifier.height(10.dp))
+                Buttons(data, theme)
             }
         }
+        BarAndDays(data, day, theme, hidden, showNames = false)
+    }
+}
 
-        // The day's spending split by category (grey = no category), then the names only.
-        Spacer(GlanceModifier.height(6.dp))
-        val barHeight = 12.dp
-        if (day.parts.isEmpty() || day.total <= 0) {
-            Box(GlanceModifier.fillMaxWidth().height(barHeight).cornerRadius(6.dp).background(Color(theme.day))) {}
-        } else {
-            val density = context.resources.displayMetrics.density
-            Image(
-                ImageProvider(barBitmap(day.parts, (inner.value * density).toInt(), (barHeight.value * density).toInt(), (2 * density).toInt())),
-                contentDescription = day.parts.joinToString { it.name },
-                modifier = GlanceModifier.fillMaxWidth().height(barHeight),
-                contentScale = ContentScale.FillBounds,
-            )
-        }
-        if (size.height >= 175.dp) {  // the 4x2 default has no room for the names line
-            Spacer(GlanceModifier.height(4.dp))
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                day.parts.take(4).forEach { part ->  // one child per name: Glance keeps only 10 children in a Row
-                    Row(GlanceModifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(GlanceModifier.size(8.dp).cornerRadius(2.dp).background(Color(part.color))) {}
-                        Spacer(GlanceModifier.width(4.dp))
-                        Text(part.name.replaceFirstChar { it.uppercase() }, style = style(theme.muted, 11), maxLines = 1)
-                    }
+/** The day's spending split by category (grey = no category), optionally its names, then the last 7 days as squares. */
+@Composable
+private fun BarAndDays(data: WidgetData, day: WidgetDay, theme: WidgetTheme, hidden: Boolean, showNames: Boolean) {
+    val context = LocalContext.current
+    val inner = LocalSize.current.width - PAD * 2
+    val tile = (inner - GAP * 6) / 7  // always 7 squares across, however narrow the widget
+    Spacer(GlanceModifier.height(6.dp))
+    val barHeight = 12.dp
+    if (day.parts.isEmpty() || day.total <= 0) {
+        Box(GlanceModifier.fillMaxWidth().height(barHeight).cornerRadius(6.dp).background(Color(theme.day))) {}
+    } else {
+        val density = context.resources.displayMetrics.density
+        Image(
+            ImageProvider(barBitmap(day.parts, (inner.value * density).toInt(), (barHeight.value * density).toInt(), (2 * density).toInt())),
+            contentDescription = day.parts.joinToString { it.name },
+            modifier = GlanceModifier.fillMaxWidth().height(barHeight),
+            contentScale = ContentScale.FillBounds,
+        )
+    }
+    if (showNames) {
+        Spacer(GlanceModifier.height(4.dp))
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            day.parts.take(4).forEach { part ->  // one child per name: Glance keeps only 10 children in a Row
+                Row(GlanceModifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(GlanceModifier.size(8.dp).cornerRadius(2.dp).background(Color(part.color))) {}
+                    Spacer(GlanceModifier.width(4.dp))
+                    Text(part.name.replaceFirstChar { it.uppercase() }, style = style(theme.muted, 11), maxLines = 1)
                 }
             }
         }
-
-        // The last 7 days as squares, today last and highlighted; a tap shows that day above.
-        Spacer(GlanceModifier.height(6.dp))
-        // Glance drops any child of a Row after the 10th, so the gap lives inside each tile instead of in 6 spacers.
-        Row(GlanceModifier.fillMaxWidth()) {
-            data.days.forEach { d ->
-                Box(GlanceModifier.defaultWeight().padding(horizontal = GAP / 2)) { DayTile(d, data.today, day.date, theme, tile, hidden) }
-            }
+    }
+    Spacer(GlanceModifier.height(6.dp))
+    // Glance drops any child of a Row after the 10th, so the gap lives inside each tile instead of in 6 spacers.
+    Row(GlanceModifier.fillMaxWidth()) {
+        data.days.forEach { d ->
+            Box(GlanceModifier.defaultWeight().padding(horizontal = GAP / 2)) { DayTile(d, data.today, day.date, theme, tile, hidden) }
         }
     }
 }

@@ -60,6 +60,14 @@
 
         <receiver android:name=".InstallReceiver" android:exported="false" />
 
+        <!-- The receive-money QR full screen, opened from the widget. Its own task, so Back returns to the home screen. -->
+        <activity
+            android:name=".QrActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/AppTheme" />
+
         <!-- Home-screen widget: today's and the last 7 days' spending, Review and Add buttons. -->
         <receiver
             android:name=".widget.ExpenseWidgetReceiver"

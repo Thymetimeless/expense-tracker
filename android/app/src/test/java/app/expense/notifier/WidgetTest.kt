@@ -2,7 +2,10 @@ package app.expense.notifier
 
 import app.expense.notifier.widget.WidgetData
 import app.expense.notifier.widget.WidgetFormat
+import app.expense.notifier.widget.WidgetLayout
+import app.expense.notifier.widget.WidgetQr
 import app.expense.notifier.widget.WidgetThemes
+import app.expense.notifier.widget.layoutFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -61,5 +64,21 @@ class WidgetTest {
         assertEquals(0xFF64748B.toInt(), WidgetData.hexColor("red"))
         assertEquals(0x7FFFFFFF, WidgetThemes.withAlpha(0xFFFFFFFF.toInt(), 50))
         assertEquals(8, WidgetThemes.all.size)
+    }
+
+    @Test
+    fun theLayoutFollowsTheWidgetSize() {
+        assertEquals(WidgetLayout.QR_ONLY, layoutFor(150f, 150f, hasQr = true))  // 2x2
+        assertEquals(WidgetLayout.TODAY_ONLY, layoutFor(150f, 150f, hasQr = false))
+        assertEquals(WidgetLayout.SPENDING, layoutFor(300f, 150f, hasQr = true))  // 4x2
+        assertEquals(WidgetLayout.QR_AND_SPENDING, layoutFor(300f, 240f, hasQr = true))  // 4x3
+        assertEquals(WidgetLayout.SPENDING, layoutFor(300f, 240f, hasQr = false))
+    }
+
+    @Test
+    fun theQrIsDecodedNoSmallerThanAsked() {
+        assertEquals(1, WidgetQr.sampleSize(800, 800, 600))
+        assertEquals(2, WidgetQr.sampleSize(1600, 1600, 600))
+        assertEquals(4, WidgetQr.sampleSize(4000, 3000, 800))
     }
 }

@@ -46,9 +46,9 @@ class MainActivity : ComponentActivity() {
         opened(intent)?.let { vm.openRoute = it }
     }
 
-    /** The screen a widget button asked for: only Review and Add can be opened this way. */
+    /** The screen a widget button asked for: only Review, Add and the widget settings can be opened this way. */
     private fun opened(intent: android.content.Intent?): String? =
-        intent?.getStringExtra(OPEN)?.takeIf { it == app.expense.notifier.ui.Routes.REVIEW || it == app.expense.notifier.ui.Routes.ADD }
+        intent?.getStringExtra(OPEN)?.takeIf { it == app.expense.notifier.ui.Routes.REVIEW || it == app.expense.notifier.ui.Routes.ADD || it == "widget" }
 
     companion object {
         /** Intent extra naming the screen to open (set by the home-screen widget). */
