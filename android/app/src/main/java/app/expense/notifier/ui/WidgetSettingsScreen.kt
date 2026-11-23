@@ -62,14 +62,28 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
     fun redraw() = scope.launch { ExpenseWidget.redraw(context) }
     var qr by remember { mutableStateOf(WidgetQr.load(context, 400)) }
     var qrError by remember { mutableStateOf<String?>(null) }
+    var cropping by remember { mutableStateOf<android.graphics.Bitmap?>(null) }  // the full picture while the crop page is open
     val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching { WidgetQr.save(context, uri) }.getOrDefault(false) }
+            val saved = withContext(Dispatchers.IO) { runCatching { WidgetQr.saveFull(context, uri) }.getOrDefault(false) }
             qrError = if (saved) null else "That file could not be read as a picture."
-            qr = WidgetQr.load(context, 400)
-            ExpenseWidget.redraw(context)
+            if (saved) cropping = withContext(Dispatchers.IO) { WidgetQr.loadFull(context, 1600) }
         }
+    }
+    cropping?.let { picture ->
+        return QrCropDialog(
+            picture, WidgetQr.crop(context),
+            onSave = { crop ->
+                cropping = null
+                scope.launch {
+                    withContext(Dispatchers.IO) { WidgetQr.applyCrop(context, crop) }
+                    qr = WidgetQr.load(context, 400)
+                    ExpenseWidget.redraw(context)
+                }
+            },
+            onCancel = { cropping = null },
+        )
     }
     val theme = WidgetThemes.byKey(themeKey)
 
@@ -125,20 +139,24 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Receive QR", fontWeight = FontWeight.SemiBold, color = Tokens.Text)
                 Text(
-                    "Shown alone on a 2x2 widget and beside today's spending on 4x3 or bigger; tap it on the home screen to show it full screen. Pick a picture of the QR only (crop it first). It stays on this phone.",
+                    "Pick the full QR picture (with your name and account), then mark the QR square. The widget shows the square: alone on 2x2, beside today's spending on 4x3 or bigger. Tapping it opens the whole picture. It stays on this phone.",
                     fontSize = 13.sp, color = Tokens.Muted,
                 )
                 qr?.let {
-                    Box(Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, Tokens.Line, RoundedCornerShape(12.dp)).padding(8.dp)) {
+                    Box(Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, Tokens.Line, RoundedCornerShape(12.dp))
+                        .clickable(onClickLabel = "Show full screen") { context.startActivity(android.content.Intent(context, app.expense.notifier.QrActivity::class.java)) }.padding(8.dp)) {
                         Image(it.asImageBitmap(), contentDescription = "Receive money QR", modifier = Modifier.fillMaxSize())
                     }
                 }
                 qrError?.let { ErrorBox(it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppButton(if (qr == null) "Choose picture" else "Change picture", {
+                    AppButton(if (qr == null) "Choose picture" else "Change", {
                         pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    })
-                    if (qr != null) AppButton("Remove", { WidgetQr.remove(context); qr = null; redraw() }, kind = Kind.Ghost)
+                    }, small = true)
+                    if (qr != null && WidgetQr.hasFull(context)) AppButton("Adjust", {
+                        scope.launch { cropping = withContext(Dispatchers.IO) { WidgetQr.loadFull(context, 1600) } }
+                    }, kind = Kind.Outline, small = true)
+                    if (qr != null) AppButton("Remove", { WidgetQr.remove(context); qr = null; redraw() }, kind = Kind.Ghost, small = true)
                 }
             }
         }

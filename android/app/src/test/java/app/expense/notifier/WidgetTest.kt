@@ -2,6 +2,7 @@ package app.expense.notifier
 
 import app.expense.notifier.widget.WidgetData
 import app.expense.notifier.widget.WidgetFormat
+import app.expense.notifier.widget.QrCrop
 import app.expense.notifier.widget.WidgetLayout
 import app.expense.notifier.widget.WidgetQr
 import app.expense.notifier.widget.WidgetThemes
@@ -80,5 +81,14 @@ class WidgetTest {
         assertEquals(1, WidgetQr.sampleSize(800, 800, 600))
         assertEquals(2, WidgetQr.sampleSize(1600, 1600, 600))
         assertEquals(4, WidgetQr.sampleSize(4000, 3000, 800))
+    }
+
+    @Test
+    fun theQrSquareStaysInsideThePicture() {
+        assertEquals(listOf(100, 200, 400), QrCrop(0.125f, 0.2f, 0.5f).toPixels(800, 1000).toList())
+        assertEquals(listOf(0, 0, 800), QrCrop(-0.1f, -0.1f, 2f).toPixels(800, 1000).toList())  // too big: the whole width
+        assertEquals(listOf(400, 600, 400), QrCrop(0.9f, 0.9f, 0.5f).toPixels(800, 1000).toList())  // pushed back inside
+        assertEquals(QrCrop(0.1f, 0.2f, 0.3f), QrCrop.parse(QrCrop(0.1f, 0.2f, 0.3f).toString()))
+        assertNull(QrCrop.parse("broken"))
     }
 }
