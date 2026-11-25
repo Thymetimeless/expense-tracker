@@ -89,3 +89,6 @@ fun ApiClient.categories(current: String = ""): List<CategoryNode> {
 
 /** The home-screen widget's data as the raw JSON text (stored as is, parsed by WidgetData). */
 fun ApiClient.widget(): String = get("/api/widget").toString()
+
+/** One day (YYYY-MM-DD) as the widget counts it, with all of its entries. */
+fun ApiClient.day(date: String): DayDetail = DayDetail.parse(get("/api/day?date=" + seg(date)))

@@ -110,31 +110,55 @@ NO_CATEGORY_COLOR = "#94A3B8"  # grey, as on the Home donut
 UNCOLORED = "#64748B"  # a category without a colour of its own
 
 
-def widget_data(conn: sqlite3.Connection, user_id: int) -> dict:
-    """The home-screen widget: what was spent on each of the last 7 days (oldest first, today last), split by category.
+def day_parts(conn: sqlite3.Connection, user_id: int, first: date, last: date) -> dict[str, list[dict]]:
+    """Spending per day from [first] to [last], split by category: {"YYYY-MM-DD": [{name, color, total, count}]}.
 
     Pending entries count too, because most entries wait for review and today would otherwise read 0. Own transfers,
-    TrueMoney wallet payments and expected charges are left out, as everywhere else.
+    TrueMoney wallet payments and expected charges are left out, as everywhere else. Biggest first, "No category" last.
     """
-    today = config.today()
-    first = today - timedelta(days=6)
     rows = conn.execute(
-        "SELECT e.occurred_on AS day, c.name AS name, c.color AS color, SUM(e.amount_minor) AS total FROM entries e "
-        "LEFT JOIN categories c ON c.id = e.category_id "
+        "SELECT e.occurred_on AS day, c.name AS name, c.color AS color, SUM(e.amount_minor) AS total, COUNT(*) AS n "
+        "FROM entries e LEFT JOIN categories c ON c.id = e.category_id "
         f"WHERE e.user_id = ? AND e.direction = 'expense' AND e.status IN ('confirmed', 'pending_review') AND {entries.NOT_OFFSET} "
         "AND e.occurred_on BETWEEN ? AND ? GROUP BY e.occurred_on, e.category_id",
-        (user_id, first.isoformat(), today.isoformat()),
+        (user_id, first.isoformat(), last.isoformat()),
     ).fetchall()
+    days: dict[str, list[dict]] = {}
+    for r in rows:
+        days.setdefault(r["day"], []).append({
+            "name": r["name"] or "No category",
+            "color": (r["color"] or UNCOLORED) if r["name"] else NO_CATEGORY_COLOR,
+            "total": r["total"],
+            "count": r["n"],
+        })
+    for parts in days.values():
+        parts.sort(key=lambda p: (p["name"] == "No category", -p["total"]))
+    return days
+
+
+def widget_data(conn: sqlite3.Connection, user_id: int) -> dict:
+    """The home-screen widget: what was spent on each of the last 7 days (oldest first, today last), by category."""
+    today = config.today()
+    first = today - timedelta(days=6)
+    by_day = day_parts(conn, user_id, first, today)
     days = []
     for i in range(7):
         day = (first + timedelta(days=i)).isoformat()
-        parts = [
-            {"name": r["name"] or "No category", "color": (r["color"] or UNCOLORED) if r["name"] else NO_CATEGORY_COLOR, "total": r["total"]}
-            for r in rows if r["day"] == day
-        ]
-        parts.sort(key=lambda p: (p["name"] == "No category", -p["total"]))  # biggest first, "No category" last
+        parts = by_day.get(day, [])
         days.append({"date": day, "total": sum(p["total"] for p in parts), "parts": parts})
     return {"today": today.isoformat(), "pending_count": pending_count(conn, user_id), "days": days}
+
+
+def day_detail(conn: sqlite3.Connection, user_id: int, day: date) -> dict:
+    """One day for the app, opened from the widget: its spending by category (widget rules) and all its entries."""
+    parts = day_parts(conn, user_id, day, day).get(day.isoformat(), [])
+    only = " AND direction = 'expense'" if expense_only(conn, user_id) else ""
+    rows = conn.execute(
+        f"SELECT *, {SOURCE_SQL} FROM entries WHERE user_id = ? AND status != 'rejected'{only} AND occurred_on = ? "
+        "ORDER BY COALESCE(occurred_time, '00:00') DESC, created_at DESC",
+        (user_id, day.isoformat()),
+    ).fetchall()
+    return {"date": day.isoformat(), "total": sum(p["total"] for p in parts), "parts": parts, "entries": rows}
 
 
 def validate_entry_form(values: dict[str, str]) -> tuple[dict | None, str | None]:

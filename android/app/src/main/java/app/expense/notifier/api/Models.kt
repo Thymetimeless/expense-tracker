@@ -293,3 +293,18 @@ data class AddResult(val duplicate: Boolean, val month: String)
 data class StatusCheck(val name: String, val level: String, val detail: String)
 
 data class StatusReport(val startedAt: String?, val worst: String, val checks: List<StatusCheck>)
+
+/** One category's share of a day (widget rules: confirmed and pending expenses). [color] is "#RRGGBB". */
+data class DayPart(val name: String, val color: String, val total: Long, val count: Int)
+
+/** A day opened from the widget: its spending by category and every entry of that day. */
+data class DayDetail(val date: String, val total: Long, val parts: List<DayPart>, val entries: List<Entry>) {
+    companion object {
+        fun parse(o: JSONObject) = DayDetail(
+            date = o.getString("date"),
+            total = o.getLong("total"),
+            parts = o.list("parts").map { DayPart(it.getString("name"), it.getString("color"), it.getLong("total"), it.getInt("count")) },
+            entries = o.list("entries").map { Entry.parse(it) },
+        )
+    }
+}

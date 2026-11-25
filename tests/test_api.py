@@ -428,3 +428,27 @@ def test_the_widget_shows_the_last_7_days_by_category_including_pending(client, 
     assert data["days"][-2]["total"] == 700  # pending counts
     assert sum(d["total"] for d in data["days"]) == 7700  # 8 days ago, income, rejected and own transfer are out
     assert data["pending_count"] == 1
+
+
+def test_a_day_opened_from_the_widget_lists_its_categories_and_entries(client, db_file):
+    headers = sign_in(client)
+    today = config.today()
+    client.post("/api/entries", json=entry(amount="50.00", category="food", counterparty="Rice"), headers=headers)
+    client.post("/api/entries", json=entry(amount="30.00", category="food", counterparty="Tea"), headers=headers)
+    client.post("/api/entries", json=entry(amount="20.00", category="", counterparty="Shop"), headers=headers)
+    conn = db.connect(db_file)
+    from app import entries as e
+
+    e.add_entry(conn, 1, direction="expense", amount_minor=700, occurred_on=today, counterparty="Waiting", category="food", status="pending_review")
+    e.add_entry(conn, 1, direction="expense", amount_minor=900, occurred_on=today, counterparty="Gone", status="rejected")
+    own = e.add_entry(conn, 1, direction="expense", amount_minor=800, occurred_on=today, counterparty="Mine")
+    conn.execute("UPDATE entries SET own_transfer = 1 WHERE id = ?", (own,))
+    conn.commit()
+    conn.close()
+    data = client.get(f"/api/day?date={today.isoformat()}").json()
+    assert data["total"] == 10700  # 50 + 30 + 20 + 7 pending; rejected and own transfer are out
+    assert [(p["name"], p["total"], p["count"]) for p in data["parts"]] == [("food", 8700, 3), ("No category", 2000, 1)]
+    payees = {x["counterparty"] for x in data["entries"]}
+    assert {"Rice", "Tea", "Shop", "Waiting", "Mine"} == payees  # own transfer listed (with its badge), rejected not
+    assert client.get("/api/widget").json()["days"][-1]["total"] == data["total"]
+    assert client.get("/api/day?date=23-11-2026").status_code == 400

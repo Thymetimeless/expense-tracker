@@ -114,11 +114,11 @@ class ExpenseWidgetReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
-/** A tapped tile shows that day; tapping it again (or today's tile) goes back to today. */
+/** A tapped tile shows that day on the widget (a second tap on it opens the day in the app, see DayTile). */
 class PickDay : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val day = parameters[DAY] ?: return
-        updateAppWidgetState(context, glanceId) { it[PICKED] = if (it[PICKED] == day) "" else day }
+        updateAppWidgetState(context, glanceId) { it[PICKED] = day }
         ExpenseWidget().update(context, glanceId)
     }
 }
@@ -273,14 +273,16 @@ private fun BarAndDays(data: WidgetData, day: WidgetDay, theme: WidgetTheme, hid
     val tile = (inner - GAP * 6) / 7  // always 7 squares across, however narrow the widget
     Spacer(GlanceModifier.height(6.dp))
     val barHeight = 12.dp
+    // A tap on the bar opens this day's categories in the app.
+    val openBar = GlanceModifier.fillMaxWidth().height(barHeight).clickable(actionStartActivity<MainActivity>(actionParametersOf(OPEN to "daybar/${day.date}")))
     if (day.parts.isEmpty() || day.total <= 0) {
-        Box(GlanceModifier.fillMaxWidth().height(barHeight).cornerRadius(6.dp).background(Color(theme.day))) {}
+        Box(openBar.cornerRadius(6.dp).background(Color(theme.day))) {}
     } else {
         val density = context.resources.displayMetrics.density
         Image(
             ImageProvider(barBitmap(day.parts, (inner.value * density).toInt(), (barHeight.value * density).toInt(), (2 * density).toInt())),
             contentDescription = day.parts.joinToString { it.name },
-            modifier = GlanceModifier.fillMaxWidth().height(barHeight),
+            modifier = openBar,
             contentScale = ContentScale.FillBounds,
         )
     }
@@ -314,8 +316,12 @@ private fun DayTile(d: WidgetDay, today: String, shown: String, theme: WidgetThe
         else -> theme.day
     }
     Box(
-        GlanceModifier.fillMaxWidth().height(side).cornerRadius(11.dp).background(Color(fill))
-            .clickable(actionRunCallback<PickDay>(actionParametersOf(DAY to d.date))),
+        GlanceModifier.fillMaxWidth().height(side).cornerRadius(11.dp).background(Color(fill)).clickable(
+            // The day already shown opens in the app (a direct start: a callback could not open an activity reliably);
+            // any other day is shown on the widget first.
+            if (d.date == shown) actionStartActivity<MainActivity>(actionParametersOf(OPEN to "day/${d.date}"))
+            else actionRunCallback<PickDay>(actionParametersOf(DAY to d.date)),
+        ),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

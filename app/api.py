@@ -273,6 +273,18 @@ def make_router(get_db, ctx) -> APIRouter:
     def widget(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
         return m.widget_data(conn, user["id"])
 
+    @router.get("/day")
+    def day(date: str = "", conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
+        """One day opened from the widget: spending by category and every entry of that day."""
+        try:
+            when = datetime.strptime(date, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="The date must look like 2026-11-23.") from None
+        data = m.day_detail(conn, user["id"], when)
+        colors = category_colors(conn, user["id"])
+        data["entries"] = [entry_json(r, colors) for r in data["entries"]]
+        return data
+
     @router.get("/entries")
     def list_entries(
         month: str | None = None,

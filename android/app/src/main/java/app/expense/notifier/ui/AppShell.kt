@@ -125,6 +125,12 @@ fun AppShell(vm: AppViewModel, username: String) {
             composable(Routes.MORE) { MoreScreen(username, vm.expenseOnly, vm::switchTracking, onOpen = { nav.navigate(it) }, onSignOut = vm::signOut) }
             composable("status") { StatusScreen(vm) { nav.popBackStack() } }
             composable("widget") { WidgetSettingsScreen { nav.popBackStack() } }
+            composable("day/{date}", arguments = listOf(navArgument("date") { type = NavType.StringType })) { entry ->
+                DayEntriesScreen(vm, entry.arguments?.getString("date").orEmpty(), onOpenEntry = { nav.navigate("edit/$it") }) { nav.popBackStack() }
+            }
+            composable("daybar/{date}", arguments = listOf(navArgument("date") { type = NavType.StringType })) { entry ->
+                DayCategoriesScreen(vm, entry.arguments?.getString("date").orEmpty(), onOpenEntry = { nav.navigate("edit/$it") }) { nav.popBackStack() }
+            }
             composable("categories") { CategoriesScreen(vm) { nav.popBackStack() } }
             composable("recurring") { RecurringScreen(vm) { nav.popBackStack() } }
             composable("devices") { DevicesScreen(vm) { nav.popBackStack() } }
