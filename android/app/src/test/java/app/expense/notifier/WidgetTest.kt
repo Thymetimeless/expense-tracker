@@ -6,6 +6,7 @@ import app.expense.notifier.widget.QrCrop
 import app.expense.notifier.widget.WidgetLayout
 import app.expense.notifier.widget.WidgetQr
 import app.expense.notifier.widget.WidgetThemes
+import app.expense.notifier.widget.freshPick
 import app.expense.notifier.widget.layoutFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -90,5 +91,14 @@ class WidgetTest {
         assertEquals(listOf(400, 600, 400), QrCrop(0.9f, 0.9f, 0.5f).toPixels(800, 1000).toList())  // pushed back inside
         assertEquals(QrCrop(0.1f, 0.2f, 0.3f), QrCrop.parse(QrCrop(0.1f, 0.2f, 0.3f).toString()))
         assertNull(QrCrop.parse("broken"))
+    }
+
+    @Test
+    fun aTappedDayFallsBackToTodayAfterFiveMinutes() {
+        val t = 1_000_000_000L
+        assertEquals("2026-11-25", freshPick("2026-11-25", t, t + 4 * 60_000))
+        assertNull(freshPick("2026-11-25", t, t + 5 * 60_000))
+        assertNull(freshPick("2026-11-25", null, t))  // picked before this version: no time, so today
+        assertNull(freshPick("", t, t))
     }
 }

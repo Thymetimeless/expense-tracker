@@ -88,7 +88,12 @@ fun AppShell(vm: AppViewModel, username: String) {
     // used to, which doubled the gap at the top). The tab bar is hidden while the keyboard is open: it would
     // leave an empty band between the form and the keys.
     androidx.compose.runtime.LaunchedEffect(vm.openRoute) {
-        vm.openRoute?.let { go(it); vm.openRoute = null }
+        vm.openRoute?.let { route ->
+            // day/<date> and daybar/<date> share one destination, so single-top would keep the day already open:
+            // open these as a new page on top of Home instead.
+            if (route.startsWith("day")) nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) } else go(route)
+            vm.openRoute = null
+        }
     }
     val keyboardOpen = WindowInsets.isImeVisible
     Scaffold(

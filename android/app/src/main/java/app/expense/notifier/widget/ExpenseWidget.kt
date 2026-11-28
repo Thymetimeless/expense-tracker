@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -60,6 +61,7 @@ import app.expense.notifier.R
 
 /** Per-widget state: the day the user tapped, whether hidden amounts are showing, and a counter that forces a redraw. */
 private val PICKED = stringPreferencesKey("picked")
+private val PICKED_AT = longPreferencesKey("picked_at")
 private val REVEALED = booleanPreferencesKey("revealed")
 private val REV = intPreferencesKey("rev")
 private val DAY = ActionParameters.Key<String>("day")
@@ -83,12 +85,13 @@ class ExpenseWidget : GlanceAppWidget() {
 
     companion object {
         /** Draws every placed widget again from what is stored (settings changed, or new data arrived). */
-        suspend fun redraw(context: Context, hideAgain: Boolean = false) {
+        suspend fun redraw(context: Context, hideAgain: Boolean = false, backToToday: Boolean = false) {
             val ids = GlanceAppWidgetManager(context).getGlanceIds(ExpenseWidget::class.java)
             for (id in ids) {
                 updateAppWidgetState(context, id) {
                     it[REV] = (it[REV] ?: 0) + 1
                     if (hideAgain) it[REVEALED] = false
+                    if (backToToday) it.remove(PICKED)
                 }
                 ExpenseWidget().update(context, id)
             }
@@ -118,7 +121,11 @@ class ExpenseWidgetReceiver : GlanceAppWidgetReceiver() {
 class PickDay : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val day = parameters[DAY] ?: return
-        updateAppWidgetState(context, glanceId) { it[PICKED] = day }
+        updateAppWidgetState(context, glanceId) {
+            it[PICKED] = day
+            it[PICKED_AT] = System.currentTimeMillis()
+        }
+        WidgetWorker.backToTodayLater(context)
         ExpenseWidget().update(context, glanceId)
     }
 }
@@ -151,6 +158,7 @@ private fun Content() {
     val size = LocalSize.current  // One UI may shrink the drawn widget (hsResizeRatio), but it lays it out at this size
     val layout = layoutFor(size.width.value, size.height.value, WidgetQr.exists(context))
     val hidden = prefs.widgetHide && state[REVEALED] != true
+    val picked = freshPick(state[PICKED], state[PICKED_AT], System.currentTimeMillis())  // stale picks show today
 
     Box(root.padding(PAD)) {
         when {
@@ -162,8 +170,8 @@ private fun Content() {
             layout == WidgetLayout.TODAY_ONLY -> Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Amount(data, data.shown(null), theme, hidden, prefs.widgetHide)
             }
-            layout == WidgetLayout.QR_AND_SPENDING -> QrAndSpending(data, theme, state[PICKED], hidden, prefs.widgetHide)
-            else -> Spending(data, theme, state[PICKED], hidden, prefs.widgetHide)
+            layout == WidgetLayout.QR_AND_SPENDING -> QrAndSpending(data, theme, picked, hidden, prefs.widgetHide)
+            else -> Spending(data, theme, picked, hidden, prefs.widgetHide)
         }
     }
 }

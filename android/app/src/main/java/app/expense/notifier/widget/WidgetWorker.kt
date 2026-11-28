@@ -48,8 +48,22 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             WorkManager.getInstance(context).enqueueUniqueWork("widget-now", ExistingWorkPolicy.REPLACE, request)
         }
 
+        /** Shows today again 5 minutes after the last day tap (a newer tap restarts the wait). */
+        fun backToTodayLater(context: Context) {
+            val request = OneTimeWorkRequestBuilder<BackToTodayWorker>().setInitialDelay(PICK_MS, TimeUnit.MILLISECONDS).build()
+            WorkManager.getInstance(context).enqueueUniqueWork("widget-today", ExistingWorkPolicy.REPLACE, request)
+        }
+
         fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork("widget")
         }
+    }
+}
+
+/** Puts every placed widget back on today (see WidgetWorker.backToTodayLater). */
+class BackToTodayWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        ExpenseWidget.redraw(applicationContext, backToToday = true)
+        return Result.success()
     }
 }

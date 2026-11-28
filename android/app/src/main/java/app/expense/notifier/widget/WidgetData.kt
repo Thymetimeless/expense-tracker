@@ -83,3 +83,10 @@ fun layoutFor(widthDp: Float, heightDp: Float, hasQr: Boolean): WidgetLayout = w
     heightDp >= 220f && hasQr -> WidgetLayout.QR_AND_SPENDING
     else -> WidgetLayout.SPENDING
 }
+
+/** How long a tapped day stays on the widget before it shows today again. */
+const val PICK_MS = 5 * 60 * 1000L
+
+/** The tapped day while it is fresh (under 5 minutes old), else null (today). */
+fun freshPick(picked: String?, pickedAt: Long?, now: Long): String? =
+    picked?.takeIf { it.isNotEmpty() && pickedAt != null && now - pickedAt < PICK_MS }
