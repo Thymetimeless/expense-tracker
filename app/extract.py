@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -82,7 +82,30 @@ RECEIPT_SCHEMA = {
 
 
 class ExtractionError(Exception):
-    """An error whose message is safe to show to the user."""
+    """An error whose message is safe to show to the user. [detail] keeps agy's own words for the Status page."""
+
+    def __init__(self, message: str, detail: str | None = None) -> None:
+        super().__init__(message)
+        self.detail = detail
+
+
+STATE_FILE = "reader_state.json"  # next to the database; shared by the web server and the mail poller
+FAILING_AFTER = 3  # consecutive failed reads before Status and Home warn
+
+
+def read_state(path: Path | None) -> dict:
+    """{"failures": consecutive failed reads, "since": first of them, "error": agy's last error, "last_ok": ...}."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def failing(state: dict) -> str | None:
+    """One line for the owner when the reader keeps failing, else None."""
+    if state.get("failures", 0) < FAILING_AFTER:
+        return None
+    return f"{state['failures']} reads in a row failed since {str(state.get('since', ''))[:16].replace('T', ' ')} UTC: {state.get('error') or 'unknown error'}"
 
 
 @dataclass
@@ -220,10 +243,28 @@ class AgyExtractor:
 
     _gate = threading.Semaphore(1)  # one run at a time: the CLI is heavy
 
-    def __init__(self, command: list[str] | None = None, model: str = MODEL, timeout: int = 90) -> None:
+    def __init__(
+        self, command: list[str] | None = None, model: str = MODEL, timeout: int = 90, state_path: Path | None = None,
+    ) -> None:  # fmt: skip
         self.command = command or ["agy"]
         self.model = model
         self.timeout = timeout
+        self.state_path = state_path  # where to count failures for the warning (None: not counted)
+
+    def _note(self, error: str | None) -> None:
+        """Remember the outcome of one real run: a success clears the count, a failure adds one."""
+        if self.state_path is None:
+            return
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        state = read_state(self.state_path)
+        if error is None:
+            state = {"failures": 0, "last_ok": now}
+        else:
+            state = {**state, "failures": state.get("failures", 0) + 1, "since": state.get("since") if state.get("failures") else now, "error": error}
+        try:
+            self.state_path.write_text(json.dumps(state), encoding="utf-8")
+        except OSError:
+            pass  # the warning is a convenience; reading must not fail because of it
 
     def build_command(self, prompt: str) -> list[str]:
         return [
@@ -263,7 +304,8 @@ class AgyExtractor:
         except (ValueError, IndexError):
             raise ExtractionError("The reader did not return a result.") from None
         if not isinstance(result, dict) or result.get("status") != "SUCCESS":
-            raise ExtractionError("The reader could not process this item.")
+            detail = str(result.get("error") or "").strip().splitlines()[0][:300] if isinstance(result, dict) and result.get("error") else None
+            raise ExtractionError("The reader could not process this item.", detail)
         structured = result.get("structured_output")
         if isinstance(structured, dict):
             return structured
@@ -309,7 +351,12 @@ class AgyExtractor:
                 except OSError:
                     raise ExtractionError("The agy command is not available on this machine.") from None
             if completed.returncode != 0 and not completed.stdout.strip():
-                raise ExtractionError("The reader failed to start. Is agy signed in?")
-            return self.parse_output(completed.stdout)
+                raise ExtractionError("The reader failed to start. Is agy signed in?", (completed.stderr or "").strip()[-300:] or None)
+            result = self.parse_output(completed.stdout)
+            self._note(None)
+            return result
+        except ExtractionError as exc:
+            self._note(exc.detail or str(exc))
+            raise
         finally:
             self._gate.release()

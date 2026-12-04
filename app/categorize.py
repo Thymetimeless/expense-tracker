@@ -68,7 +68,10 @@ def from_config() -> AgyCategorizer | None:
     if not config.reader_enabled():
         return None
     return AgyCategorizer(
-        extract.AgyExtractor(command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout())
+        extract.AgyExtractor(
+            command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout(),
+            state_path=config.db_path().parent / extract.STATE_FILE,
+        )
     )
 
 

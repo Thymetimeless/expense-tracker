@@ -688,7 +688,8 @@ def create_app(
 
     if extractor is None and config.reader_enabled():
         extractor = extract.AgyExtractor(
-            command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout()
+            command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout(),
+            state_path=path.parent / extract.STATE_FILE,
         )
     if categorizer is None:
         categorizer = categorize.from_config()

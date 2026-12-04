@@ -447,3 +447,19 @@ def test_cli_wrapper_missing_binary():
     runner = extract.AgyExtractor(command=["definitely-not-a-real-binary-xyz"])
     with pytest.raises(extract.ExtractionError, match="not available"):
         runner.extract(jpeg_bytes(), "image/jpeg", TODAY)
+
+
+def test_repeated_reader_failures_raise_a_warning_and_one_success_clears_it(fake_cli, tmp_path):
+    state = tmp_path / extract.STATE_FILE
+    bad = extract.AgyExtractor(command=[*fake_cli, "--fake", "partial"], state_path=state)
+    for _ in range(extract.FAILING_AFTER - 1):
+        with pytest.raises(extract.ExtractionError):
+            bad.extract_text("Total 245.00", "email", {}, TODAY)
+    assert extract.failing(extract.read_state(state)) is None  # two failures are not yet a problem
+    with pytest.raises(extract.ExtractionError):
+        bad.extract_text("Total 245.00", "email", {}, TODAY)
+    warning = extract.failing(extract.read_state(state))
+    assert warning.startswith("3 reads in a row failed") and "print timeout" in warning  # agy's own words
+    extract.AgyExtractor(command=fake_cli, state_path=state).extract_text("Total 245.00", "email", {}, TODAY)
+    assert extract.failing(extract.read_state(state)) is None
+    assert extract.read_state(None) == {} and extract.read_state(tmp_path / "missing.json") == {}

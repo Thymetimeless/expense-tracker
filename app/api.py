@@ -261,12 +261,14 @@ def make_router(get_db, ctx) -> APIRouter:
     # ---- reading ---------------------------------------------------------------------------
 
     @router.get("/home")
-    def home(month: str | None = None, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
+    def home(request: Request, month: str | None = None, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
         data = m.home_data(conn, user["id"], month)
         colors = category_colors(conn, user["id"])
         data["recent"] = [entry_json(r, colors) for r in data["recent"]]
         data["pending_count"] = m.pending_count(conn, user["id"])
         data["mail_problems"] = m.mail_problems(conn, user["id"])
+        # Slips, receipt mails and categories all go through agy: say so when it keeps failing.
+        data["reader_problem"] = extract.failing(extract.read_state(Path(request.app.state.db_path).parent / extract.STATE_FILE))
         return data
 
     @router.get("/widget")

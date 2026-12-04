@@ -112,6 +112,8 @@ data class Home(
     val confirmableCount: Int,
     val pendingCount: Int,
     val mailProblems: List<String>,
+    /** Slip and mail reading keeps failing (agy); null when it works. */
+    val readerProblem: String? = null,
     val recent: List<Entry>,
     val breakdown: Breakdown,
     val months: List<MonthTotal>,
@@ -132,6 +134,7 @@ data class Home(
             confirmableCount = o.getInt("confirmable_count"),
             pendingCount = o.getInt("pending_count"),
             mailProblems = o.optJSONArray("mail_problems")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+            readerProblem = o.str("reader_problem"),
             recent = o.list("recent").map(Entry::parse),
             breakdown = Breakdown.parse(o.getJSONObject("breakdown")),
             months = o.list("months").map(MonthTotal::parse),

@@ -146,7 +146,8 @@ def main() -> int:
         return 0
 
     extractor = extract.AgyExtractor(
-        command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout()
+        command=config.reader_command(), model=config.reader_model(), timeout=config.reader_timeout(),
+        state_path=config.db_path().parent / extract.STATE_FILE,
     )
     allowed = load_allowed_domains(config.senders_file())
     conn = db.connect(config.db_path())

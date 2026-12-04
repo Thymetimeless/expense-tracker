@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import config, db
+from . import config, db, extract
 
 LINE_OK = timedelta(minutes=45)  # the poller runs every 15 minutes
 LINE_WARN = timedelta(hours=3)
@@ -95,6 +95,9 @@ def collect(
         if reader_test:
             detail += f". Test {reader_test['message']} ({reader_test['at'][:16].replace('T', ' ')} UTC)"
             level = "ok" if reader_test["ok"] else "fail"
+        problem = extract.failing(extract.read_state(db_path.parent / extract.STATE_FILE))
+        if problem:
+            detail, level = problem, "fail"
         checks.append(_check("Reader (agy)", level, detail, last))
 
     accounts = conn.execute("SELECT * FROM mail_accounts WHERE user_id = ?", (user["id"],)).fetchall()

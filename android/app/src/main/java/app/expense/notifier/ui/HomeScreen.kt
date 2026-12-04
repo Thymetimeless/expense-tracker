@@ -87,6 +87,7 @@ private fun HomeBody(
     CurrencyNote()
 
     h.mailProblems.takeIf { it.isNotEmpty() }?.let { ErrorBox("Mail sync problem\n" + it.joinToString("\n")) }
+    h.readerProblem?.let { ErrorBox("Slips and receipt mails are not being read\n" + it) }
 
     val only = LocalExpenseOnly.current
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
