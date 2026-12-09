@@ -48,7 +48,7 @@
       <span class="meta">{{ s.occurred_on|short_day }}{% if s.occurred_time %} {{ s.occurred_time }}{% endif %}{% if s.sources %} &middot; From: {{ s.sources|join(', ') }}{% endif %}</span>
     </span>
     <span class="amt num {{ 'in' if s.direction == 'income' else 'out' }}">{{ '+' if s.direction == 'income' else '-' }}{{ s.amount_minor|money }}</span>
-    <form method="post" action="{{ base }}/unjoin" onsubmit="return confirm('Unlink? It goes back to Review. This entry keeps its payee and note.');">
+    <form method="post" action="{{ base }}/unjoin" onsubmit="return confirm('Unlink? It goes back to Review.');">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="child" value="{{ s.id }}">
       <button type="submit" class="btn small">Unlink</button>

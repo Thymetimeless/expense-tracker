@@ -487,13 +487,14 @@ def test_receipts_of_any_amount_join_the_real_payment_from_its_edit_page_and_can
         assert client.post(f"/api/entries/{bank}/join", json={"child": child}, headers=headers).status_code == 200
 
     parent = client.get(f"/api/entries/{bank}").json()
-    assert parent["amount_minor"] == 60492 and parent["counterparty"] == "Riot Games" and parent["category"] == "entertainment"
-    assert parent["note"] == "2050 VALORANT Points; 475 VALORANT Points"
+    # The parent is never changed by a join (owner's rule): no payee, category or note taken from the receipts.
+    assert (parent["amount_minor"], parent["counterparty"], parent["category"], parent["note"]) == (60492, None, None, None)
     assert sorted(j["id"] for j in parent["joined"]) == sorted([mail_a, mail_b])
     assert client.get("/api/home").json()["expense"] == 60492  # counted once, at the real amount
     assert [p["entry"]["id"] for p in client.get("/api/review").json()["pending"]] == [far]
 
     assert client.post(f"/api/entries/{bank}/unjoin", json={"child": mail_a}, headers=headers).status_code == 200
     assert client.post(f"/api/entries/{bank}/unjoin", json={"child": mail_a}, headers=headers).status_code == 404
-    assert [j["id"] for j in client.get(f"/api/entries/{bank}").json()["joined"]] == [mail_b]
+    after = client.get(f"/api/entries/{bank}").json()
+    assert [j["id"] for j in after["joined"]] == [mail_b] and (after["counterparty"], after["note"]) == (None, None)
     assert sorted(p["entry"]["id"] for p in client.get("/api/review").json()["pending"]) == sorted([mail_a, far])

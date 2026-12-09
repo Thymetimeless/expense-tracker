@@ -696,9 +696,9 @@ def _child_source_ids(conn: sqlite3.Connection, child) -> set[str]:
 
 
 def join_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id: str) -> None:
-    """The owner says `child_id` is part of the payment `parent_id`. The parent keeps its amount, takes the child's
-    payee and category when it has none and the child's note; the child is rejected and remembers its parent so
-    it can be unlinked. Commits."""
+    """The owner says `child_id` is part of the payment `parent_id`. Only the sources move: the parent's own fields
+    stay exactly as they are (owner's rule), so unlinking leaves nothing behind. The child is rejected and remembers
+    its parent so it can be unlinked. Commits."""
     parent = editable_entry(conn, user_id, parent_id)
     child = conn.execute(
         "SELECT * FROM entries WHERE id = ? AND user_id = ? AND id != ? AND status IN ('pending_review', 'confirmed') "
@@ -710,17 +710,6 @@ def join_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id:
     for source_id in _child_source_ids(conn, child):
         entries.link_source(conn, parent["id"], source_id, "manual_matched")
         conn.execute("UPDATE source_items SET decision = 'matched', entry_id = ? WHERE id = ?", (parent["id"], source_id))
-    note = "; ".join(n for n in ((parent["note"] or "").strip(), (child["note"] or "").strip()) if n)
-    take_category = parent["category_id"] is None and child["category_id"] is not None
-    conn.execute(
-        "UPDATE entries SET counterparty = COALESCE(counterparty, ?), note = ?, updated_at = ? WHERE id = ?",
-        (child["counterparty"], note, _now_iso(), parent["id"]),
-    )
-    if take_category:
-        conn.execute(
-            "UPDATE entries SET category = ?, category_id = ?, category_source = ? WHERE id = ?",
-            (child["category"], child["category_id"], child["category_source"], parent["id"]),
-        )
     conn.execute(
         "UPDATE entries SET status = 'rejected', dedupe_flag = 'none', merged_into = ?, updated_at = ? WHERE id = ?",
         (parent["id"], _now_iso(), child["id"]),
@@ -729,8 +718,7 @@ def join_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id:
 
 
 def unjoin_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id: str) -> None:
-    """Undo a join: the child goes back to Review with its own sources. The parent keeps any payee, category or
-    note it took. Commits."""
+    """Undo a join: the child goes back to Review with its own sources. Commits."""
     child = conn.execute(
         "SELECT * FROM entries WHERE id = ? AND user_id = ? AND merged_into = ?", (child_id, user_id, parent_id)
     ).fetchone()

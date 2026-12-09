@@ -6,8 +6,7 @@
   Pick a receipt or entry that is part of
   <strong>{{ e.counterparty or 'Unknown payee' }}</strong> &middot; {{ '-' if e.direction == 'expense' else '+' }}{{ e.amount_minor|money }}
   &middot; {{ e.occurred_on|short_day }}{% if e.occurred_time %} {{ e.occurred_time }}{% endif %}.
-  This entry keeps its own amount and takes the picked one's payee and category if it has none, and its note.
-  The picked one stops counting; you can unlink it later.
+  This entry stays exactly as it is; the picked one stops counting and is listed under it. You can unlink it later.
 </p>
 
 {% if not candidates %}

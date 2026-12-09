@@ -190,7 +190,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
             text = {
                 Text(
                     "\"${Format.payeeName(s.counterparty, s.cardCheck)}\" ${Format.signed(s.direction, s.amountMinor)} joins this entry and stops counting. " +
-                        "This entry keeps its amount and takes its payee and category if it has none, and its note. Unsaved changes here are dropped.",
+                        "This entry stays as it is. Unsaved changes here are dropped.",
                 )
             },
             confirmButton = { Button(onClick = { joining = null; changeJoin { vm.call { join(entryId!!, s.id) } } }) { Text("Yes, same payment") } },
@@ -202,7 +202,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { unlinking = null },
             title = { Text("Unlink?") },
-            text = { Text("\"${Format.payeeName(s.counterparty, s.cardCheck)}\" ${Format.signed(s.direction, s.amountMinor)} goes back to Review. This entry keeps its payee and note.") },
+            text = { Text("\"${Format.payeeName(s.counterparty, s.cardCheck)}\" ${Format.signed(s.direction, s.amountMinor)} goes back to Review.") },
             confirmButton = { TextButton(onClick = { unlinking = null; changeJoin { vm.call { unjoin(entryId!!, s.id) } } }) { Text("Unlink") } },
             dismissButton = { TextButton(onClick = { unlinking = null }) { Text("Cancel") } },
         )
@@ -387,7 +387,7 @@ private fun SamePaymentPanel(joined: List<Similar>, onAdd: () -> Unit, onUnlink:
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle("Same payment")
-            if (joined.isEmpty()) Text("Join receipts that belong to this payment, for example two shop receipts for one bank charge. This entry keeps its amount.", fontSize = 14.sp, color = Tokens.Muted)
+            if (joined.isEmpty()) Text("Join receipts that belong to this payment, for example two shop receipts for one bank charge. This entry stays as it is.", fontSize = 14.sp, color = Tokens.Muted)
             joined.forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SimilarRow(s, today, Modifier.weight(1f))
