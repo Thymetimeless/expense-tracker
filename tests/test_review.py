@@ -253,26 +253,28 @@ def test_entries_page_groups_by_day_and_filters_needs_review(authed, db_file):
 
 
 
-def test_a_mail_receipt_joins_the_bank_entry_from_the_web_edit_page_and_unlinks(authed, db_file):
+def test_a_mail_receipt_joins_the_bank_entry_when_the_web_edit_is_saved_and_unlinks(authed, db_file):
     bank = seed_entry(db_file, status="confirmed", amount=60492, counterparty=None)
     source = seed_source(db_file)
     mail = seed_entry(db_file, amount=52000, counterparty="Riot Games", source_id=source)
-    assert "/same-payment" not in authed.get("/review").text  # joining starts from the real payment now
+    form = {"direction": "expense", "amount": "604.92", "occurred_on": TODAY.isoformat(), "counterparty": "", "category": "", "note": ""}
 
     edit = authed.get(f"/entries/{bank}/edit").text
-    assert "Same payment" in edit and f"/entries/{bank}/join" in edit
-    assert f'name="child" value="{mail}"' in authed.get(f"/entries/{bank}/join").text
-    assert post(authed, f"/entries/{bank}/join", child=mail).status_code == 303
+    assert "Same payment" in edit and f'name="join" value="{mail}"' in edit
+    assert status_of(db_file, mail) == "pending_review"  # opening the page changes nothing
+
+    assert post(authed, f"/entries/{bank}/edit", join=mail, **form).status_code == 303
     assert status_of(db_file, mail) == "rejected"
     conn = db.connect(db_file)
     try:
         src = conn.execute("SELECT decision, entry_id FROM source_items WHERE id = ?", (source,)).fetchone()
         assert (src["decision"], src["entry_id"]) == ("matched", bank)
+        assert conn.execute("SELECT counterparty FROM entries WHERE id = ?", (bank,)).fetchone()[0] is None
     finally:
         conn.close()
-    assert "/unjoin" in authed.get(f"/entries/{bank}/edit").text
+    assert f'name="unjoin" value="{mail}"' in authed.get(f"/entries/{bank}/edit").text
 
-    assert post(authed, f"/entries/{bank}/unjoin", child=mail).status_code == 303
+    assert post(authed, f"/entries/{bank}/edit", unjoin=mail, **form).status_code == 303
     assert status_of(db_file, mail) == "pending_review"
     conn = db.connect(db_file)
     try:

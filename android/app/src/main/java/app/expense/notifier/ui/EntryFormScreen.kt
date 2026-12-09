@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -58,9 +57,7 @@ import app.expense.notifier.api.addEntry
 import app.expense.notifier.api.categories
 import app.expense.notifier.api.deleteEntry
 import app.expense.notifier.api.entryDetail
-import app.expense.notifier.api.join
 import app.expense.notifier.api.joinCandidates
-import app.expense.notifier.api.unjoin
 import app.expense.notifier.api.updateEntry
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -77,15 +74,15 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var reloads by remember { mutableStateOf(0) }
     var picking by remember { mutableStateOf<List<Similar>?>(null) }
-    var joining by remember { mutableStateOf<Similar?>(null) }
-    var unlinking by remember { mutableStateOf<Similar?>(null) }
+    // Joins and unlinks wait here and are sent with "Save changes"; Cancel drops them.
+    var toJoin by remember(entryId) { mutableStateOf<List<Similar>>(emptyList()) }
+    var toUnjoin by remember(entryId) { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     if (editing && draft == null) {
-        LaunchedEffect(entryId, reloads) {
+        LaunchedEffect(entryId) {
             try {
                 val full = vm.call { entryDetail(entryId!!) }
                 detail = full
@@ -119,7 +116,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                         scope.launch {
                             try {
                                 if (editing) {
-                                    vm.call { updateEntry(entryId!!, d) }
+                                    vm.call { updateEntry(entryId!!, d, toJoin.map { it.id }, toUnjoin.toList()) }
                                 } else {
                                     val saved = vm.call { addEntry(d) }
                                     if (saved.duplicate) Toast.makeText(context, "Saved. Another entry with the same type, amount and date already exists.", Toast.LENGTH_LONG).show()
@@ -140,27 +137,25 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
             }
         }
         detail?.takeIf { editing }?.let { full ->
-            SamePaymentPanel(full.joined, onAdd = {
-                scope.launch {
-                    error = null
-                    try { picking = vm.call { joinCandidates(entryId!!) } } catch (e: ApiException) { error = e.message }
-                }
-            }, onUnlink = { unlinking = it })
+            SamePaymentPanel(
+                full.joined, toJoin, toUnjoin,
+                onAdd = {
+                    scope.launch {
+                        error = null
+                        try {
+                            val picked = toJoin.map { it.id }.toSet()
+                            picking = vm.call { joinCandidates(entryId!!) }.filter { it.id !in picked }
+                        } catch (e: ApiException) {
+                            error = e.message
+                        }
+                    }
+                },
+                onUnlink = { s -> toUnjoin = if (s.id in toUnjoin) toUnjoin - s.id else toUnjoin + s.id },
+                onDrop = { s -> toJoin = toJoin.filter { it.id != s.id } },
+            )
             SourcesPanel(full)
         }
         if (editing) AppButton("Delete this entry", { confirmDelete = true }, Modifier.fillMaxWidth(), kind = Kind.Danger)
-    }
-
-    fun changeJoin(block: suspend () -> Unit) = scope.launch {
-        error = null
-        try {
-            block()
-            vm.changed()
-            draft = null
-            reloads++
-        } catch (e: ApiException) {
-            error = e.message
-        }
     }
 
     picking?.let { candidates ->
@@ -172,7 +167,7 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (candidates.isEmpty()) Text("No other entries within 2 days.", color = Tokens.Muted)
                     candidates.forEach { s ->
-                        Surface(shape = RoundedCornerShape(10.dp), color = Tokens.Soft, modifier = Modifier.fillMaxWidth().clickable { picking = null; joining = s }) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = Tokens.Soft, modifier = Modifier.fillMaxWidth().clickable { picking = null; toJoin = toJoin + s }) {
                             SimilarRow(s, today, Modifier.padding(10.dp))
                         }
                     }
@@ -180,31 +175,6 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } },
-        )
-    }
-
-    joining?.let { s ->
-        AlertDialog(
-            onDismissRequest = { joining = null },
-            title = { Text("Same payment?") },
-            text = {
-                Text(
-                    "\"${Format.payeeName(s.counterparty, s.cardCheck)}\" ${Format.signed(s.direction, s.amountMinor)} joins this entry and stops counting. " +
-                        "This entry stays as it is. Unsaved changes here are dropped.",
-                )
-            },
-            confirmButton = { Button(onClick = { joining = null; changeJoin { vm.call { join(entryId!!, s.id) } } }) { Text("Yes, same payment") } },
-            dismissButton = { TextButton(onClick = { joining = null }) { Text("Cancel") } },
-        )
-    }
-
-    unlinking?.let { s ->
-        AlertDialog(
-            onDismissRequest = { unlinking = null },
-            title = { Text("Unlink?") },
-            text = { Text("\"${Format.payeeName(s.counterparty, s.cardCheck)}\" ${Format.signed(s.direction, s.amountMinor)} goes back to Review.") },
-            confirmButton = { TextButton(onClick = { unlinking = null; changeJoin { vm.call { unjoin(entryId!!, s.id) } } }) { Text("Unlink") } },
-            dismissButton = { TextButton(onClick = { unlinking = null }) { Text("Cancel") } },
         )
     }
 
@@ -380,20 +350,37 @@ private fun SimilarRow(s: Similar, today: String, modifier: Modifier = Modifier)
     }
 }
 
-/** Receipts or entries the owner joined into this payment (any amount), each can be unlinked. */
+/** Receipts or entries joined into this payment (any amount). Joins and unlinks picked here wait for Save. */
 @Composable
-private fun SamePaymentPanel(joined: List<Similar>, onAdd: () -> Unit, onUnlink: (Similar) -> Unit) {
+private fun SamePaymentPanel(
+    joined: List<Similar>, toJoin: List<Similar>, toUnjoin: Set<String>,
+    onAdd: () -> Unit, onUnlink: (Similar) -> Unit, onDrop: (Similar) -> Unit,
+) {
     val today = remember { Format.today() }
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle("Same payment")
-            if (joined.isEmpty()) Text("Join receipts that belong to this payment, for example two shop receipts for one bank charge. This entry stays as it is.", fontSize = 14.sp, color = Tokens.Muted)
+            if (joined.isEmpty() && toJoin.isEmpty()) Text("Join receipts that belong to this payment, for example two shop receipts for one bank charge. This entry stays as it is.", fontSize = 14.sp, color = Tokens.Muted)
             joined.forEach { s ->
+                val leaving = s.id in toUnjoin
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SimilarRow(s, today, Modifier.weight(1f))
-                    AppButton("Unlink", { onUnlink(s) }, kind = Kind.Outline, small = true)
+                    Column(Modifier.weight(1f)) {
+                        SimilarRow(s, today)
+                        if (leaving) Text("Unlinks when you save", fontSize = 13.sp, color = Tokens.Warn)
+                    }
+                    AppButton(if (leaving) "Keep" else "Unlink", { onUnlink(s) }, kind = Kind.Outline, small = true)
                 }
             }
+            toJoin.forEach { s ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        SimilarRow(s, today)
+                        Text("Joins when you save", fontSize = 13.sp, color = Tokens.Warn)
+                    }
+                    AppButton("Remove", { onDrop(s) }, kind = Kind.Outline, small = true)
+                }
+            }
+            if (toJoin.isNotEmpty() || toUnjoin.isNotEmpty()) Text("Tap Save changes to apply, or Cancel to drop.", fontSize = 13.sp, color = Tokens.Muted)
             AppButton("Add same payment…", onAdd, Modifier.fillMaxWidth(), kind = Kind.Outline, small = true)
         }
     }

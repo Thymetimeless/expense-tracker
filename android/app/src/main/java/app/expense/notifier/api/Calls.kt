@@ -42,7 +42,9 @@ fun ApiClient.addEntry(draft: EntryDraft): AddResult {
     return AddResult(reply.getBoolean("duplicate"), reply.getString("month"))
 }
 
-fun ApiClient.updateEntry(id: String, draft: EntryDraft): Entry = Entry.parse(put("/api/entries/" + seg(id), draft.toJson()))
+/** [join] and [unjoin] are entry ids picked under "Same payment"; the server applies them with the edit, all or nothing. */
+fun ApiClient.updateEntry(id: String, draft: EntryDraft, join: List<String> = emptyList(), unjoin: List<String> = emptyList()): Entry =
+    Entry.parse(put("/api/entries/" + seg(id), draft.toJson().put("join", JSONArray(join)).put("unjoin", JSONArray(unjoin))))
 
 fun ApiClient.deleteEntry(id: String) {
     delete("/api/entries/" + seg(id))
@@ -75,14 +77,6 @@ fun ApiClient.reject(id: String) {
 
 fun ApiClient.joinCandidates(id: String): List<Similar> =
     get("/api/entries/" + seg(id) + "/join-candidates").list("candidates").map { Similar.parse(it) }
-
-fun ApiClient.join(id: String, child: String) {
-    post("/api/entries/" + seg(id) + "/join", JSONObject().put("child", child))
-}
-
-fun ApiClient.unjoin(id: String, child: String) {
-    post("/api/entries/" + seg(id) + "/unjoin", JSONObject().put("child", child))
-}
 
 fun ApiClient.merge(id: String, target: String) {
     post("/api/entries/" + seg(id) + "/merge", JSONObject().put("target", target))

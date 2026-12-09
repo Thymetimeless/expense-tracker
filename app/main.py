@@ -698,7 +698,7 @@ def _child_source_ids(conn: sqlite3.Connection, child) -> set[str]:
 def join_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id: str) -> None:
     """The owner says `child_id` is part of the payment `parent_id`. Only the sources move: the parent's own fields
     stay exactly as they are (owner's rule), so unlinking leaves nothing behind. The child is rejected and remembers
-    its parent so it can be unlinked. Commits."""
+    its parent so it can be unlinked. Does not commit."""
     parent = editable_entry(conn, user_id, parent_id)
     child = conn.execute(
         "SELECT * FROM entries WHERE id = ? AND user_id = ? AND id != ? AND status IN ('pending_review', 'confirmed') "
@@ -714,11 +714,10 @@ def join_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id:
         "UPDATE entries SET status = 'rejected', dedupe_flag = 'none', merged_into = ?, updated_at = ? WHERE id = ?",
         (parent["id"], _now_iso(), child["id"]),
     )
-    conn.commit()
 
 
 def unjoin_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id: str) -> None:
-    """Undo a join: the child goes back to Review with its own sources. Commits."""
+    """Undo a join: the child goes back to Review with its own sources. Does not commit."""
     child = conn.execute(
         "SELECT * FROM entries WHERE id = ? AND user_id = ? AND merged_into = ?", (child_id, user_id, parent_id)
     ).fetchone()
@@ -741,7 +740,19 @@ def unjoin_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_i
         "UPDATE entries SET status = 'pending_review', merged_into = NULL, updated_at = ? WHERE id = ?",
         (_now_iso(), child["id"]),
     )
-    conn.commit()
+
+
+def apply_joins(conn: sqlite3.Connection, user_id: int, parent_id: str, join: list[str], unjoin: list[str]) -> None:
+    """The joins and unlinks the owner picked on the Edit page, applied only when the entry is saved. All or nothing:
+    one bad id undoes the rest. Does not commit; the entry update that follows does."""
+    try:
+        for child_id in dict.fromkeys(unjoin):
+            unjoin_entry(conn, user_id, parent_id, child_id)
+        for child_id in dict.fromkeys(join):
+            join_entry(conn, user_id, parent_id, child_id)
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def confirm_all_pending(conn: sqlite3.Connection, user_id: int) -> int:
@@ -1161,6 +1172,7 @@ def create_app(
                 "form_action": f"/entries/{entry_id}/edit",
                 "submit_label": "Save changes",
                 "joined": joined_entries(conn, user["id"], entry_id),
+                "candidates": join_candidates(conn, user["id"], entry_id),
             },
         )
 
@@ -1174,6 +1186,8 @@ def create_app(
         counterparty: str = Form(""),
         category: str = Form(""),
         note: str = Form(""),
+        join: list[str] = Form([]),
+        unjoin: list[str] = Form([]),
         csrf: str = Form(""),
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
@@ -1200,9 +1214,12 @@ def create_app(
                     "title": "Edit entry",
                     "form_action": f"/entries/{entry_id}/edit",
                     "submit_label": "Save changes",
+                    "joined": joined_entries(conn, user["id"], entry_id),
+                    "candidates": join_candidates(conn, user["id"], entry_id),
                 },
                 status=400,
             )
+        apply_joins(conn, user["id"], entry_id, join, unjoin)
         update_entry(conn, user["id"], entry_id, row, clean, values)
         request.session["flash"] = "Entry updated."
         return RedirectResponse(f"/?month={clean['when'].strftime('%Y-%m')}", status_code=303)
@@ -2196,44 +2213,6 @@ def create_app(
     ):
         security.verify_csrf(request.session, csrf)
         return set_entry_status(request, conn, user, entry_id, "rejected", "Entry rejected.", next)
-
-    @app.get("/entries/{entry_id}/join", response_class=HTMLResponse)
-    def join_page(
-        request: Request,
-        entry_id: str,
-        conn: sqlite3.Connection = Depends(get_db),
-        user: sqlite3.Row = Depends(current_user),
-    ):
-        entry = editable_entry(conn, user["id"], entry_id)
-        return render(request, "same_payment.html", {"e": entry, "candidates": join_candidates(conn, user["id"], entry_id)})
-
-    @app.post("/entries/{entry_id}/join")
-    def join_post(
-        request: Request,
-        entry_id: str,
-        child: str = Form(""),
-        csrf: str = Form(""),
-        conn: sqlite3.Connection = Depends(get_db),
-        user: sqlite3.Row = Depends(current_user),
-    ):
-        security.verify_csrf(request.session, csrf)
-        join_entry(conn, user["id"], entry_id, child)
-        request.session["flash"] = "Joined as the same payment."
-        return RedirectResponse(f"/entries/{entry_id}/edit", status_code=303)
-
-    @app.post("/entries/{entry_id}/unjoin")
-    def unjoin_post(
-        request: Request,
-        entry_id: str,
-        child: str = Form(""),
-        csrf: str = Form(""),
-        conn: sqlite3.Connection = Depends(get_db),
-        user: sqlite3.Row = Depends(current_user),
-    ):
-        security.verify_csrf(request.session, csrf)
-        unjoin_entry(conn, user["id"], entry_id, child)
-        request.session["flash"] = "Unlinked. The entry is back in Review."
-        return RedirectResponse(f"/entries/{entry_id}/edit", status_code=303)
 
     @app.post("/entries/{entry_id}/merge")
     def merge_entry(

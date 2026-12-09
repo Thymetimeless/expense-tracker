@@ -455,7 +455,7 @@ def test_a_day_opened_from_the_widget_lists_its_categories_and_entries(client, d
 
 
 
-def test_receipts_of_any_amount_join_the_real_payment_from_its_edit_page_and_can_be_unlinked(client, db_file):
+def test_receipts_join_the_real_payment_only_when_its_edit_is_saved_and_can_be_unlinked(client, db_file):
     # A reseller charged one discounted total (604.92) for two separate Riot receipt mails (520 + 130).
     headers = sign_in(client)
     conn = db.connect(db_file)
@@ -477,24 +477,31 @@ def test_receipts_of_any_amount_join_the_real_payment_from_its_edit_page_and_can
     conn.commit()
     conn.close()
 
-    found = [c["id"] for c in client.get(f"/api/entries/{bank}/join-candidates").json()["candidates"]]
-    assert mail_a in found and mail_b in found and far not in found and foreign not in found
-    assert client.get("/api/entries/missing/join-candidates").status_code == 404
+    def save(**joins):
+        body = entry(amount="604.92", counterparty="", category="", note="")
+        return client.put(f"/api/entries/{bank}", json={**body, **joins}, headers=headers)
 
-    for child in (foreign, bank, "missing")+ (expected,):
-        assert client.post(f"/api/entries/{bank}/join", json={"child": child}, headers=headers).status_code == 404
-    for child in (mail_a, mail_b):
-        assert client.post(f"/api/entries/{bank}/join", json={"child": child}, headers=headers).status_code == 200
+    found = [c["id"] for c in client.get(f"/api/entries/{bank}/join-candidates").json()["candidates"]]
+    assert mail_a in found and mail_b in found and far not in found and foreign not in found and expected not in found
+    assert client.get("/api/entries/missing/join-candidates").status_code == 404
+    assert client.get(f"/api/entries/{bank}").json()["joined"] == []  # listing candidates changes nothing
+
+    # All or nothing: one bad id and neither the joins nor the edit are kept.
+    for bad in (foreign, bank, "missing", expected):
+        assert save(join=[mail_a, bad]).status_code == 404
+    assert client.get(f"/api/entries/{bank}").json()["joined"] == []
+    assert save(join=[mail_a, mail_b]).status_code == 200
 
     parent = client.get(f"/api/entries/{bank}").json()
     # The parent is never changed by a join (owner's rule): no payee, category or note taken from the receipts.
-    assert (parent["amount_minor"], parent["counterparty"], parent["category"], parent["note"]) == (60492, None, None, None)
+    assert (parent["amount_minor"], parent["counterparty"], parent["category"]) == (60492, None, None) and not parent["note"]
     assert sorted(j["id"] for j in parent["joined"]) == sorted([mail_a, mail_b])
     assert client.get("/api/home").json()["expense"] == 60492  # counted once, at the real amount
     assert [p["entry"]["id"] for p in client.get("/api/review").json()["pending"]] == [far]
 
-    assert client.post(f"/api/entries/{bank}/unjoin", json={"child": mail_a}, headers=headers).status_code == 200
-    assert client.post(f"/api/entries/{bank}/unjoin", json={"child": mail_a}, headers=headers).status_code == 404
+    assert save(unjoin=[mail_a]).status_code == 200
+    assert save(unjoin=[mail_a]).status_code == 404  # no longer joined
     after = client.get(f"/api/entries/{bank}").json()
-    assert [j["id"] for j in after["joined"]] == [mail_b] and (after["counterparty"], after["note"]) == (None, None)
+    assert [j["id"] for j in after["joined"]] == [mail_b] and after["counterparty"] is None and not after["note"]
     assert sorted(p["entry"]["id"] for p in client.get("/api/review").json()["pending"]) == sorted([mail_a, far])
+    assert save().status_code == 200  # an older app sends no join lists

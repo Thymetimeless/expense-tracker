@@ -35,6 +35,8 @@ class EntryBody(BaseModel):
     payment: str = ""  # card, cash, qr, transfer or empty
     counts_next_month: bool = False  # income only: count it in the month after its date
     remember_category: bool | None = None  # always use this category for this payee (None: an older app, leave rules alone)
+    join: list[str] = []  # entry ids to join into this one as the same payment, applied on save
+    unjoin: list[str] = []  # joined entry ids to unlink, applied on save
 
 
 class ModeBody(BaseModel):
@@ -43,10 +45,6 @@ class ModeBody(BaseModel):
 
 class MergeBody(BaseModel):
     target: str = ""
-
-
-class JoinBody(BaseModel):
-    child: str = ""
 
 
 class CategoryBody(BaseModel):
@@ -398,6 +396,7 @@ def make_router(get_db, ctx) -> APIRouter:
         clean, error = m.validate_entry_form(values)
         if error:
             raise HTTPException(status_code=400, detail=error)
+        m.apply_joins(conn, user["id"], entry_id, body.join, body.unjoin)
         m.update_entry(conn, user["id"], entry_id, row, clean, values)
         return entry_json(m.editable_entry(conn, user["id"], entry_id))
 
@@ -419,16 +418,6 @@ def make_router(get_db, ctx) -> APIRouter:
     @router.get("/entries/{entry_id}/join-candidates")
     def join_candidates(entry_id: str, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
         return {"candidates": m.join_candidates(conn, user["id"], entry_id)}
-
-    @router.post("/entries/{entry_id}/join")
-    def join(entry_id: str, body: JoinBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)):
-        m.join_entry(conn, user["id"], entry_id, body.child)
-        return {"ok": True}
-
-    @router.post("/entries/{entry_id}/unjoin")
-    def unjoin(entry_id: str, body: JoinBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)):
-        m.unjoin_entry(conn, user["id"], entry_id, body.child)
-        return {"ok": True}
 
     @router.post("/entries/{entry_id}/merge")
     def merge(
