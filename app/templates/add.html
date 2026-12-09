@@ -35,7 +35,6 @@
   {% if form_action and form_action.endswith('/edit') %}
   <fieldset class="choice">
     <legend>Same payment</legend>
-    <p class="hint">Receipts or entries that are part of this payment. This entry stays as it is; ticked ones join (and stop counting) or unlink when you save.</p>
     {% for s in joined or [] %}
     <label><input type="checkbox" name="unjoin" value="{{ s.id }}"> Unlink
       <strong>{{ s.counterparty or 'Unknown payee' }}</strong> &middot; {{ '-' if s.direction == 'expense' else '+' }}{{ s.amount_minor|money }}

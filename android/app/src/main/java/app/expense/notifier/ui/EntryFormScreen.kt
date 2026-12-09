@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +109,24 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 EntryFields(vm, d) { draft = it }
                 RememberCategorySwitch(d) { draft = it }
+                detail?.takeIf { editing }?.let { full ->
+                    SamePaymentField(
+                        full.joined, toJoin, toUnjoin,
+                        onAdd = {
+                            scope.launch {
+                                error = null
+                                try {
+                                    val picked = toJoin.map { it.id }.toSet()
+                                    picking = vm.call { joinCandidates(entryId!!) }.filter { it.id !in picked }
+                                } catch (e: ApiException) {
+                                    error = e.message
+                                }
+                            }
+                        },
+                        onUnlink = { s -> toUnjoin = if (s.id in toUnjoin) toUnjoin - s.id else toUnjoin + s.id },
+                        onDrop = { s -> toJoin = toJoin.filter { it.id != s.id } },
+                    )
+                }
                 AppButton(
                     if (editing) "Save changes" else "Save",
                     onClick = {
@@ -137,22 +156,6 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
             }
         }
         detail?.takeIf { editing }?.let { full ->
-            SamePaymentPanel(
-                full.joined, toJoin, toUnjoin,
-                onAdd = {
-                    scope.launch {
-                        error = null
-                        try {
-                            val picked = toJoin.map { it.id }.toSet()
-                            picking = vm.call { joinCandidates(entryId!!) }.filter { it.id !in picked }
-                        } catch (e: ApiException) {
-                            error = e.message
-                        }
-                    }
-                },
-                onUnlink = { s -> toUnjoin = if (s.id in toUnjoin) toUnjoin - s.id else toUnjoin + s.id },
-                onDrop = { s -> toJoin = toJoin.filter { it.id != s.id } },
-            )
             SourcesPanel(full)
         }
         if (editing) AppButton("Delete this entry", { confirmDelete = true }, Modifier.fillMaxWidth(), kind = Kind.Danger)
@@ -352,36 +355,27 @@ private fun SimilarRow(s: Similar, today: String, modifier: Modifier = Modifier)
 
 /** Receipts or entries joined into this payment (any amount). Joins and unlinks picked here wait for Save. */
 @Composable
-private fun SamePaymentPanel(
+private fun SamePaymentField(
     joined: List<Similar>, toJoin: List<Similar>, toUnjoin: Set<String>,
     onAdd: () -> Unit, onUnlink: (Similar) -> Unit, onDrop: (Similar) -> Unit,
 ) {
     val today = remember { Format.today() }
-    Panel {
+    Labeled("Same payment") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("Same payment")
-            if (joined.isEmpty() && toJoin.isEmpty()) Text("Join receipts that belong to this payment, for example two shop receipts for one bank charge. This entry stays as it is.", fontSize = 14.sp, color = Tokens.Muted)
             joined.forEach { s ->
                 val leaving = s.id in toUnjoin
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        SimilarRow(s, today)
-                        if (leaving) Text("Unlinks when you save", fontSize = 13.sp, color = Tokens.Warn)
-                    }
+                    SimilarRow(s, today, Modifier.weight(1f).alpha(if (leaving) 0.45f else 1f))
                     AppButton(if (leaving) "Keep" else "Unlink", { onUnlink(s) }, kind = Kind.Outline, small = true)
                 }
             }
             toJoin.forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        SimilarRow(s, today)
-                        Text("Joins when you save", fontSize = 13.sp, color = Tokens.Warn)
-                    }
+                    SimilarRow(s, today, Modifier.weight(1f))
                     AppButton("Remove", { onDrop(s) }, kind = Kind.Outline, small = true)
                 }
             }
-            if (toJoin.isNotEmpty() || toUnjoin.isNotEmpty()) Text("Tap Save changes to apply, or Cancel to drop.", fontSize = 13.sp, color = Tokens.Muted)
-            AppButton("Add same payment…", onAdd, Modifier.fillMaxWidth(), kind = Kind.Outline, small = true)
+            AppButton("Add…", onAdd, Modifier.fillMaxWidth(), kind = Kind.Outline, small = true)
         }
     }
 }
@@ -391,7 +385,7 @@ private fun SamePaymentPanel(
 private fun SourcesPanel(d: EntryDetail) {
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SectionTitle("Where this came from")
+            SectionTitle(if (d.sources.size == 1) "Source" else "Sources")
             d.sources.forEach { s ->
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text(s.label, color = Tokens.Text)
