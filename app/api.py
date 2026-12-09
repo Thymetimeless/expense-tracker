@@ -411,6 +411,10 @@ def make_router(get_db, ctx) -> APIRouter:
         m.set_status(conn, user["id"], entry_id, "rejected")
         return {"ok": True}
 
+    @router.get("/entries/{entry_id}/merge-candidates")
+    def merge_candidates(entry_id: str, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
+        return {"candidates": m.merge_candidates(conn, user["id"], entry_id)}
+
     @router.post("/entries/{entry_id}/merge")
     def merge(
         entry_id: str, body: MergeBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)

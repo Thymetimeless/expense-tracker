@@ -192,7 +192,16 @@ data class Similar(
     val confirmed: Boolean,
     val sources: List<String>,
     val cardCheck: String? = null,
-)
+) {
+    companion object {
+        fun parse(o: JSONObject) = Similar(
+            o.getString("id"), o.getString("occurred_on"), o.str("occurred_time"), o.str("counterparty"),
+            o.getString("direction"), o.getLong("amount_minor"), o.getString("status") == "confirmed",
+            o.getJSONArray("sources").let { a -> List(a.length()) { i -> a.getString(i) } },
+            o.str("card_check"),
+        )
+    }
+}
 
 data class ReviewItem(
     val entry: Entry, val srcSubject: String?, val srcDomain: String?, val txnRef: String?, val similar: List<Similar>,
@@ -213,14 +222,7 @@ data class ReviewQueue(val pending: List<ReviewItem>, val details: List<MailDeta
                     txnRef = e.str("txn_ref"),
                     time = e.str("time"),
                     sources = e.optJSONArray("sources")?.let { a -> List(a.length()) { i -> a.getString(i) } } ?: emptyList(),
-                    similar = p.list("similar").map {
-                        Similar(
-                            it.getString("id"), it.getString("occurred_on"), it.str("occurred_time"), it.str("counterparty"),
-                            it.getString("direction"), it.getLong("amount_minor"), it.getString("status") == "confirmed",
-                            it.getJSONArray("sources").let { a -> List(a.length()) { i -> a.getString(i) } },
-                            it.str("card_check"),
-                        )
-                    },
+                    similar = p.list("similar").map { Similar.parse(it) },
                 )
             },
             details = o.list("details").map { MailDetail(it.getString("id"), it.str("subject"), it.str("sender_domain"), it.getString("received_at")) },

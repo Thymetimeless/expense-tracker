@@ -452,3 +452,22 @@ def test_a_day_opened_from_the_widget_lists_its_categories_and_entries(client, d
     assert {"Rice", "Tea", "Shop", "Waiting", "Mine"} == payees  # own transfer listed (with its badge), rejected not
     assert client.get("/api/widget").json()["days"][-1]["total"] == data["total"]
     assert client.get("/api/day?date=23-11-2026").status_code == 400
+
+
+def test_merge_candidates_list_nearby_entries_of_any_amount(client, db_file):
+    headers = sign_in(client)
+    conn = db.connect(db_file)
+    uid = conn.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+    from app import entries
+
+    mail, bank, far = (
+        entries.add_entry(conn, uid, direction="expense", amount_minor=n, occurred_on=config.today() - timedelta(days=d),
+                          counterparty=name, status="pending_review")
+        for n, name, d in ((52000, "Riot Games", 0), (60492, None, 0), (100, "Far", 5))
+    )
+    conn.commit()
+    conn.close()
+    found = client.get(f"/api/entries/{mail}/merge-candidates").json()["candidates"]
+    assert [c["id"] for c in found] == [bank] and found[0]["amount_minor"] == 60492 and "sources" in found[0]
+    assert client.get("/api/entries/missing/merge-candidates").status_code == 404
+    assert client.post(f"/api/entries/{mail}/merge", json={"target": bank}, headers=headers).status_code == 200

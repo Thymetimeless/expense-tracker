@@ -655,6 +655,26 @@ def merge_pending(conn: sqlite3.Connection, user_id: int, entry_id: str, target:
     conn.commit()
 
 
+MERGE_WINDOW_DAYS = 2
+
+
+def merge_candidates(conn: sqlite3.Connection, user_id: int, entry_id: str) -> list[dict]:
+    """Entries the owner may pick as "same payment" for a pending one, whatever their amount (a shop that charged
+    a discounted total for two receipt mails). Same direction, within MERGE_WINDOW_DAYS, nearest first. Expected
+    charges are left out: joining one takes the real entry's details but keeps the rule's amount."""
+    row = pending_entry(conn, user_id, entry_id)
+    when = date.fromisoformat(row["occurred_on"])
+    rows = conn.execute(
+        "SELECT id, occurred_on, occurred_on_estimated, occurred_time, card_check, counterparty, amount_minor, direction, status, txn_ref_raw "
+        "FROM entries WHERE user_id = ? AND id != ? AND direction = ? AND status != 'rejected' AND expected = 0 "
+        "AND occurred_on BETWEEN ? AND ? "
+        "ORDER BY ABS(julianday(occurred_on) - julianday(?)), COALESCE(occurred_time, '00:00') DESC LIMIT 30",
+        (user_id, row["id"], row["direction"], (when - timedelta(days=MERGE_WINDOW_DAYS)).isoformat(),
+         (when + timedelta(days=MERGE_WINDOW_DAYS)).isoformat(), row["occurred_on"]),
+    ).fetchall()  # fmt: skip
+    return [{**dict(s), "sources": [x["label"] for x in entry_sources(conn, user_id, s["id"])]} for s in rows]
+
+
 def confirm_all_pending(conn: sqlite3.Connection, user_id: int) -> int:
     """Confirm every pending entry that is not a possible duplicate (those wait for a person). Returns the count."""
     only = " AND direction = 'expense'" if expense_only(conn, user_id) else ""
@@ -2106,6 +2126,17 @@ def create_app(
     ):
         security.verify_csrf(request.session, csrf)
         return set_entry_status(request, conn, user, entry_id, "rejected", "Entry rejected.", next)
+
+    @app.get("/entries/{entry_id}/same-payment", response_class=HTMLResponse)
+    def same_payment_page(
+        request: Request,
+        entry_id: str,
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        entry = pending_entry(conn, user["id"], entry_id)
+        candidates = merge_candidates(conn, user["id"], entry_id)
+        return render(request, "same_payment.html", {"e": entry, "candidates": candidates})
 
     @app.post("/entries/{entry_id}/merge")
     def merge_entry(

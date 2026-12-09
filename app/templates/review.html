@@ -55,6 +55,7 @@
       <button type="submit" class="btn btn-primary btn-block">Confirm</button>
     </form>
     <a class="btn" href="/entries/{{ e.id }}/edit">Edit</a>
+    <a class="btn" href="/entries/{{ e.id }}/same-payment">Same payment as…</a>
     <form method="post" action="/entries/{{ e.id }}/reject" onsubmit="return confirm('Reject this entry?');">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit" class="btn btn-ghost btn-danger">Reject</button>

@@ -72,6 +72,9 @@ fun ApiClient.reject(id: String) {
     post("/api/entries/" + seg(id) + "/reject")
 }
 
+fun ApiClient.mergeCandidates(id: String): List<Similar> =
+    get("/api/entries/" + seg(id) + "/merge-candidates").list("candidates").map { Similar.parse(it) }
+
 fun ApiClient.merge(id: String, target: String) {
     post("/api/entries/" + seg(id) + "/merge", JSONObject().put("target", target))
 }

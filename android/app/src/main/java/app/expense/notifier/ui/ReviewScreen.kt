@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,6 +38,7 @@ import app.expense.notifier.api.Similar
 import app.expense.notifier.api.confirm
 import app.expense.notifier.api.confirmAll
 import app.expense.notifier.api.merge
+import app.expense.notifier.api.mergeCandidates
 import app.expense.notifier.api.reject
 import app.expense.notifier.api.review
 import kotlinx.coroutines.launch
@@ -51,6 +53,7 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
     var askAll by remember { mutableStateOf(0) }
     var askSkipped by remember { mutableStateOf(0) }
     var merging by remember { mutableStateOf<Pair<ReviewItem, Similar>?>(null) }
+    var picking by remember { mutableStateOf<Pair<ReviewItem, List<Similar>>?>(null) }
     val today = remember { Format.today() }
 
     fun act(block: suspend () -> Unit) = scope.launch {
@@ -143,6 +146,15 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
                             AppButton("Edit", { onEdit(e.id) }, kind = Kind.Outline, small = true)
                             AppButton("Reject", { rejecting = item }, kind = Kind.DangerOutline, small = true)
                         }
+                        // Any amount: a shop can charge one discounted total for several receipt mails.
+                        Row(Modifier.padding(start = 52.dp)) {
+                            AppButton("Same payment as…", {
+                                scope.launch {
+                                    problem = null
+                                    try { picking = item to vm.call { mergeCandidates(e.id) } } catch (x: ApiException) { problem = x.message }
+                                }
+                            }, kind = Kind.Ghost, small = true)
+                        }
                     }
                 }
             }
@@ -185,6 +197,35 @@ fun ReviewScreen(vm: AppViewModel, onEdit: (String) -> Unit, onComplete: (String
             },
             confirmButton = { Button(onClick = { merging = null; act { vm.call { merge(item.entry.id, other.id) } } }) { Text("Yes, same payment") } },
             dismissButton = { TextButton(onClick = { merging = null }) { Text("Cancel") } },
+        )
+    }
+
+    picking?.let { (item, candidates) ->
+        AlertDialog(
+            onDismissRequest = { picking = null },
+            title = { Text("Same payment as…") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (candidates.isEmpty()) Text("No other entries within 2 days.", color = Tokens.Muted)
+                    candidates.forEach { s ->
+                        Surface(shape = RoundedCornerShape(10.dp), color = Tokens.Soft, modifier = Modifier.fillMaxWidth().clickable { picking = null; merging = item to s }) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(Format.payeeName(s.counterparty, s.cardCheck), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+                                    Text(Format.signed(s.direction, s.amountMinor), fontWeight = FontWeight.SemiBold, color = if (s.direction == "income") Tokens.In else Tokens.Out)
+                                }
+                                Text(
+                                    Format.dayAndTime(s.occurredOn, today, s.time) + " · " + (if (s.confirmed) "confirmed" else "waiting for review") +
+                                        (if (s.sources.isNotEmpty()) " · From: " + s.sources.joinToString(", ") else ""),
+                                    fontSize = 14.sp, color = Tokens.Muted,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } },
         )
     }
 
