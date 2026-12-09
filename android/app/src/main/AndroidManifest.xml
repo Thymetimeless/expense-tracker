@@ -6,7 +6,6 @@
     <!-- Install updates downloaded from your own tracker (Android asks you to allow this once). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The app asks for everything it needs through notifications, and for background use through the battery prompt. -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Look for payment slips in the albums the user chose on the tracker. Pictures in other albums are never read. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />

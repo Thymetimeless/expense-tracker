@@ -20,9 +20,9 @@ analytics, no other network calls. The website stays for use on a computer.
 - **Queue:** notifications are saved locally first, so nothing is lost while the phone is offline, Tailscale is off
   or you are signed out. Oldest first, growing delay between retries, items older than 3 days dropped, at most 500.
 
-## What the app asks for, as notifications
+## What the app asks for, as notices on Home
 
-| Notification | When | Tap opens |
+| Notice | When | Tap opens |
 |---|---|---|
 | Sign in again | no session cookie, or the server refused it | the app (the login page) |
 | Turn on notification access | the listener is off | Android's notification access page (on Android 13 and newer allow restricted settings first if the switch is grey) |
@@ -30,7 +30,7 @@ analytics, no other network calls. The website stays for use on a computer.
 | App update available | the server has a newer release | installs it (see Updates) |
 | The update was not installed | download or install failed | tries again |
 
-Each one disappears when it is done. The app also asks once, with Android's own dialog, for permission to show notifications.
+They appear at the top of Home when you open the app (never as phone notifications) and disappear when done.
 
 ## Build
 
@@ -54,8 +54,8 @@ notifications; add `,app.expense.testtruemoney=th.co.truemoney.wallet` to that s
 
 1. Copy the release APK to the phone (Taildrop, USB, any file transfer) and open it. Android asks to allow installs from
    that app (Files, Chrome, ...): allow it for this one install.
-2. Open Expense Notifier. It shows the tracker's login page: sign in. Answer the notification permission dialog.
-3. Follow the notifications that appear (notification access, background use). In More, Phone notifications, allow your bank apps.
+2. Open Expense Notifier. It shows the tracker's login page: sign in.
+3. Follow the notices on Home (notification access, background use). In More, Phone notifications, allow your bank apps.
 
 The phone must be connected to Tailscale to reach the server. Releases 1.2 and older used a device token and cannot
 update to this version by themselves: install this APK over them once by hand.
@@ -64,10 +64,10 @@ update to this version by themselves: install this APK over them once by hand.
 
 The app updates itself from your tracker server, with no app store.
 
-- It checks when you open the app and every six hours in the background, and shows an "App update available" notification.
+- It checks when you open the app and every six hours in the background, and shows an "App update available" notice on Home.
 - Tapping it downloads the file, checks its SHA-256 and size, and hands it to Android, which asks "Do you want to update this
   app?". The first time, Android sends you to a page to allow this app to install updates (Install unknown apps): allow it,
-  then tap the notification again.
+  then tap the notice again.
 - Sign-in, the allowed-apps list and notification access all survive an update.
 - Safety: only a signed-in user can download, the hash is checked, and Android itself refuses an APK that is not signed with
   the same key as the installed app, so a tampered server cannot swap in another app.

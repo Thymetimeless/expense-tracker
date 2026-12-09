@@ -1,19 +1,15 @@
 package app.expense.notifier
 
-import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
-/** What the app needs from the user. There is no settings screen: each need is a notification that opens the right place. */
+/** What the app needs from the user. Shown as notices on Home when the app is opened, never as phone notifications. */
 object Setup {
     enum class Need(val id: Int, val title: String, val text: String) {
         NOTIFICATION_ACCESS(10, "Turn on notification access", "Tap to allow Expense Notifier to read notifications from your bank apps."),
@@ -24,18 +20,25 @@ object Setup {
         UPDATE_FAILED(14, "The update was not installed", "Tap to try again."),
     }
 
+    private val openNeeds = MutableStateFlow<Set<Need>>(emptySet())
+
+    /** The needs found by the last [refresh], for the notices on Home. */
+    val open: StateFlow<Set<Need>> = openNeeds
+
     /** Pure decision, unit tested: which needs are open for these facts. */
     fun needs(
         accessOn: Boolean, batteryOk: Boolean, signedIn: Boolean, updateOffered: Boolean, photosNeeded: Boolean = false,
+        updateFailed: Boolean = false,
     ): Set<Need> = buildSet {
         if (!signedIn) add(Need.SIGN_IN)
         if (photosNeeded) add(Need.PHOTOS)
         if (!accessOn) add(Need.NOTIFICATION_ACCESS)
         if (!batteryOk) add(Need.BATTERY)
         if (updateOffered) add(Need.UPDATE)
+        if (updateFailed) add(Need.UPDATE_FAILED)
     }
 
-    /** Posts a notification for each open need and removes the ones that are done. Safe to call often. */
+    /** Works out the open needs again. Safe to call often, from any thread. */
     fun refresh(context: Context) {
         val app = context.applicationContext
         val prefs = Prefs(app)
@@ -43,46 +46,23 @@ object Setup {
         val batteryOk = app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName)
         val signedIn = Auth.cookie() != null && !prefs.authFailed
         val offered = prefs.availableUpdate?.isNewerThan(Installer.installedVersionCode(app)) == true
-        val open = needs(enabled, batteryOk, signedIn, offered, PhotoSync.needsPermission(app))
-        val manager = app.getSystemService(NotificationManager::class.java)
-        for (need in Need.entries) {
-            if (need == Need.UPDATE_FAILED) continue  // posted by the installer, cleared by a new attempt
-            if (need in open) post(app, need) else manager.cancel(need.id)
-        }
+        openNeeds.value = needs(enabled, batteryOk, signedIn, offered, PhotoSync.needsPermission(app), prefs.updateFailed)
+        // Older versions posted these as phone notifications; clear any that are still showing.
+        app.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
-    fun post(context: Context, need: Need) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return  // the app asks for this permission when it opens
-        }
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = if (need == Need.UPDATE || need == Need.UPDATE_FAILED) UPDATES else SETUP
-        manager.createNotificationChannel(
-            NotificationChannel(channel, if (channel == UPDATES) "App updates" else "Setup needed", NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        val notification = Notification.Builder(context, channel)
-            .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle(need.title)
-            .setContentText(need.text)
-            .setContentIntent(target(context, need))
-            .setOnlyAlertOnce(true)  // reposting the same need stays quiet
-            .build()
-        manager.notify(need.id, notification)
+    /** Records how the last update attempt ended: a failure stays on Home until an install succeeds. */
+    fun updateFailed(context: Context, failed: Boolean) {
+        Prefs(context).updateFailed = failed
+        refresh(context)
     }
 
-    private fun target(context: Context, need: Need): PendingIntent {
-        val intent = when (need) {
-            Need.NOTIFICATION_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            Need.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-            Need.SIGN_IN -> Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            Need.PHOTOS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-            Need.UPDATE, Need.UPDATE_FAILED -> Intent(context, UpdateActivity::class.java)
-        }
-        return PendingIntent.getActivity(context, need.id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    /** Where tapping the notice for [need] goes. */
+    fun intent(context: Context, need: Need): Intent = when (need) {
+        Need.NOTIFICATION_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        Need.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+        Need.SIGN_IN -> Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        Need.PHOTOS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        Need.UPDATE, Need.UPDATE_FAILED -> Intent(context, UpdateActivity::class.java)
     }
-
-    private const val SETUP = "setup"
-    private const val UPDATES = "updates"
 }

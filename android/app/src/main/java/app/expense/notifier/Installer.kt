@@ -1,6 +1,5 @@
 package app.expense.notifier
 
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -62,8 +61,8 @@ class InstallReceiver : BroadcastReceiver() {
                     context.startActivity(confirm)
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> context.getSystemService(NotificationManager::class.java).cancel(Setup.Need.UPDATE_FAILED.id)
-            else -> Setup.post(context, Setup.Need.UPDATE_FAILED)  // status $status: tapping the notification tries again
+            PackageInstaller.STATUS_SUCCESS -> Setup.updateFailed(context, false)
+            else -> Setup.updateFailed(context, true)  // status $status: tapping the notice on Home tries again
         }
     }
 }

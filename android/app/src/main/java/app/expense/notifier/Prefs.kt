@@ -66,7 +66,7 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean("widget_hide", false)
         set(value) = prefs.edit().putBoolean("widget_hide", value).apply()
 
-    var askedNotificationPermission: Boolean
-        get() = prefs.getBoolean("asked_notifications", false)
-        set(value) = prefs.edit().putBoolean("asked_notifications", value).apply()
+    var updateFailed: Boolean
+        get() = prefs.getBoolean("update_failed", false)
+        set(value) = prefs.edit().putBoolean("update_failed", value).apply()
 }

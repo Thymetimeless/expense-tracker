@@ -80,11 +80,11 @@ class InstallWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             is DownloadResult.Ok -> try {
                 Installer.install(app, result.file)
             } catch (e: Exception) {
-                Setup.post(app, Setup.Need.UPDATE_FAILED)
+                Setup.updateFailed(app, true)
             } finally {
                 file.delete()  // Android keeps its own copy once the install session is committed
             }
-            is DownloadResult.Failed -> Setup.post(app, Setup.Need.UPDATE_FAILED)
+            is DownloadResult.Failed -> Setup.updateFailed(app, true)
         }
         return Result.success()
     }

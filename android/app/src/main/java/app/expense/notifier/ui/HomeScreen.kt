@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,10 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.expense.notifier.Setup
 import app.expense.notifier.api.ApiException
 import app.expense.notifier.api.Home
 import app.expense.notifier.api.confirm
@@ -45,6 +49,8 @@ fun HomeScreen(vm: AppViewModel, onOpenEntry: (String) -> Unit, onViewAll: (Stri
     val loader = rememberLoader(vm, month) { home(month) }
     val scope = rememberCoroutineScope()
     var problem by remember { mutableStateOf<String?>(null) }
+    val needs by Setup.open.collectAsState()
+    val context = LocalContext.current
 
     fun run(block: suspend () -> Unit) = scope.launch {
         problem = null
@@ -61,6 +67,20 @@ fun HomeScreen(vm: AppViewModel, onOpenEntry: (String) -> Unit, onViewAll: (Stri
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         problem?.let { ErrorBox(it) }
+        // What the app needs from the owner (access, battery, update): shown here instead of phone notifications.
+        needs.forEach { need ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable {
+                    try { context.startActivity(Setup.intent(context, need)) } catch (e: android.content.ActivityNotFoundException) { problem = "This phone has no page for that setting." }
+                },
+                shape = RoundedCornerShape(12.dp), color = Tokens.WarnSoft,
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(need.title, color = Tokens.Warn, fontWeight = FontWeight.SemiBold)
+                    Text(need.text, color = Tokens.Warn, fontSize = 14.sp)
+                }
+            }
+        }
         LoadView(loader) { h ->
             HomeBody(
                 h,

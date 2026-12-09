@@ -33,6 +33,12 @@ class SetupTest {
     }
 
     @Test
+    fun aFailedUpdateStaysOpenUntilAnInstallSucceeds() {
+        assertEquals(setOf(Setup.Need.UPDATE_FAILED), Setup.needs(true, true, true, false, updateFailed = true))
+        assertEquals(emptySet<Setup.Need>(), Setup.needs(true, true, true, false, updateFailed = false))
+    }
+
+    @Test
     fun notificationIdsAreDistinct() {
         assertEquals(Setup.Need.entries.size, Setup.Need.entries.map { it.id }.toSet().size)
     }
