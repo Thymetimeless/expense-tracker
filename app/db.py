@@ -472,11 +472,14 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
 def connect(path: str | Path) -> sqlite3.Connection:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False, timeout=5)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA busy_timeout = 5000")
+    # thyme's disk can take seconds per sync: with WAL, NORMAL skips the sync on each commit (a power cut may lose
+    # the last commits, never corrupts), and writers wait longer for each other instead of failing as "locked".
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 
 

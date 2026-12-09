@@ -13,6 +13,8 @@ class Session(
     private val onSetCookie: (List<String>) -> Unit = {},
     allowInsecure: Boolean = false,
     private val timeoutMs: Int = 15_000,
+    // The server's disk can be slow to save; an edit that takes 20 s still lands, so wait for its answer.
+    private val readTimeoutMs: Int = 60_000,
 ) {
     private val base = baseUrl.trim().trimEnd('/')
 
@@ -32,7 +34,7 @@ class Session(
     fun openAnonymous(path: String): HttpURLConnection {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.connectTimeout = timeoutMs
-        connection.readTimeout = timeoutMs
+        connection.readTimeout = readTimeoutMs
         connection.instanceFollowRedirects = false
         return connection
     }

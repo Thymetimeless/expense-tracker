@@ -1,6 +1,5 @@
 package app.expense.notifier.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,14 +71,12 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
     var detail by remember(entryId) { mutableStateOf<EntryDetail?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<List<Similar>?>(null) }
     // Joins and unlinks wait here and are sent with "Save changes"; Cancel drops them.
     var toJoin by remember(entryId) { mutableStateOf<List<Similar>>(emptyList()) }
     var toUnjoin by remember(entryId) { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     if (editing && draft == null) {
         LaunchedEffect(entryId) {
@@ -130,26 +126,20 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 AppButton(
                     if (editing) "Save changes" else "Save",
                     onClick = {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            try {
-                                if (editing) {
-                                    vm.call { updateEntry(entryId!!, d, toJoin.map { it.id }, toUnjoin.toList()) }
-                                } else {
-                                    val saved = vm.call { addEntry(d) }
-                                    if (saved.duplicate) Toast.makeText(context, "Saved. Another entry with the same type, amount and date already exists.", Toast.LENGTH_LONG).show()
-                                }
-                                vm.changed()
-                                onDone()
-                            } catch (e: ApiException) {
-                                error = e.message
-                            } finally {
-                                busy = false
+                        // Go back at once; the save finishes in the background and a failure shows as a toast.
+                        val join = toJoin.map { it.id }
+                        val unjoin = toUnjoin.toList()
+                        vm.saveInBackground {
+                            if (editing) {
+                                updateEntry(entryId!!, d, join, unjoin)
+                                null
+                            } else {
+                                if (addEntry(d).duplicate) "Saved. Another entry with the same type, amount and date already exists." else null
                             }
                         }
+                        onDone()
                     },
-                    modifier = Modifier.fillMaxWidth(), enabled = !busy && d.amount.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(), enabled = d.amount.isNotBlank(),
                 )
                 if (d.amount.isBlank()) Text("Enter an amount to save.", fontSize = 13.sp, color = Tokens.Muted)
                 AppButton("Cancel", onDone, Modifier.fillMaxWidth(), kind = Kind.Ghost)

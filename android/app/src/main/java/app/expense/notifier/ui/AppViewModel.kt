@@ -1,6 +1,7 @@
 package app.expense.notifier.ui
 
 import android.app.Application
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +105,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     } catch (e: ApiException) {
         if (e.signedOut) auth = AuthState.SignedOut
         throw e
+    }
+
+    /**
+     * Saves in the background so the screen can close at once: [block] runs after the caller has gone, then open
+     * screens reload. A failure is shown as a toast, since the form that made it is gone.
+     */
+    fun saveInBackground(block: ApiClient.() -> String?) {
+        viewModelScope.launch {
+            try {
+                call(block)?.let { Toast.makeText(getApplication(), it, Toast.LENGTH_LONG).show() }
+            } catch (e: ApiException) {
+                Toast.makeText(getApplication(), "Not saved: " + e.message, Toast.LENGTH_LONG).show()
+            }
+            changed()
+        }
     }
 
     /** Call after any change (add, edit, confirm...): open screens reload and the Review badge is refreshed. */
