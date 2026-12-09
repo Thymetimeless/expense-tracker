@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -51,10 +53,14 @@ import app.expense.notifier.api.ApiException
 import app.expense.notifier.api.CategoryNode
 import app.expense.notifier.api.EntryDetail
 import app.expense.notifier.api.EntryDraft
+import app.expense.notifier.api.Similar
 import app.expense.notifier.api.addEntry
 import app.expense.notifier.api.categories
 import app.expense.notifier.api.deleteEntry
 import app.expense.notifier.api.entryDetail
+import app.expense.notifier.api.join
+import app.expense.notifier.api.joinCandidates
+import app.expense.notifier.api.unjoin
 import app.expense.notifier.api.updateEntry
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -71,11 +77,15 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var reloads by remember { mutableStateOf(0) }
+    var picking by remember { mutableStateOf<List<Similar>?>(null) }
+    var joining by remember { mutableStateOf<Similar?>(null) }
+    var unlinking by remember { mutableStateOf<Similar?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     if (editing && draft == null) {
-        LaunchedEffect(entryId) {
+        LaunchedEffect(entryId, reloads) {
             try {
                 val full = vm.call { entryDetail(entryId!!) }
                 detail = full
@@ -129,8 +139,73 @@ fun EntryFormScreen(vm: AppViewModel, entryId: String?, onDone: () -> Unit) {
                 AppButton("Cancel", onDone, Modifier.fillMaxWidth(), kind = Kind.Ghost)
             }
         }
-        detail?.takeIf { editing }?.let { SourcesPanel(it) }
+        detail?.takeIf { editing }?.let { full ->
+            SamePaymentPanel(full.joined, onAdd = {
+                scope.launch {
+                    error = null
+                    try { picking = vm.call { joinCandidates(entryId!!) } } catch (e: ApiException) { error = e.message }
+                }
+            }, onUnlink = { unlinking = it })
+            SourcesPanel(full)
+        }
         if (editing) AppButton("Delete this entry", { confirmDelete = true }, Modifier.fillMaxWidth(), kind = Kind.Danger)
+    }
+
+    fun changeJoin(block: suspend () -> Unit) = scope.launch {
+        error = null
+        try {
+            block()
+            vm.changed()
+            draft = null
+            reloads++
+        } catch (e: ApiException) {
+            error = e.message
+        }
+    }
+
+    picking?.let { candidates ->
+        AlertDialog(
+            onDismissRequest = { picking = null },
+            title = { Text("Add same payment") },
+            text = {
+                val today = remember { Format.today() }
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (candidates.isEmpty()) Text("No other entries within 2 days.", color = Tokens.Muted)
+                    candidates.forEach { s ->
+                        Surface(shape = RoundedCornerShape(10.dp), color = Tokens.Soft, modifier = Modifier.fillMaxWidth().clickable { picking = null; joining = s }) {
+                            SimilarRow(s, today, Modifier.padding(10.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } },
+        )
+    }
+
+    joining?.let { s ->
+        AlertDialog(
+            onDismissRequest = { joining = null },
+            title = { Text("Same payment?") },
+            text = {
+                Text(
+                    "\"${Format.payeeName(s.counterparty, s.cardCheck)}\" ${Format.signed(s.direction, s.amountMinor)} joins this entry and stops counting. " +
+                        "This entry keeps its amount and takes its payee and category if it has none, and its note. Unsaved changes here are dropped.",
+                )
+            },
+            confirmButton = { Button(onClick = { joining = null; changeJoin { vm.call { join(entryId!!, s.id) } } }) { Text("Yes, same payment") } },
+            dismissButton = { TextButton(onClick = { joining = null }) { Text("Cancel") } },
+        )
+    }
+
+    unlinking?.let { s ->
+        AlertDialog(
+            onDismissRequest = { unlinking = null },
+            title = { Text("Unlink?") },
+            text = { Text("\"${Format.payeeName(s.counterparty, s.cardCheck)}\" ${Format.signed(s.direction, s.amountMinor)} goes back to Review. This entry keeps its payee and note.") },
+            confirmButton = { TextButton(onClick = { unlinking = null; changeJoin { vm.call { unjoin(entryId!!, s.id) } } }) { Text("Unlink") } },
+            dismissButton = { TextButton(onClick = { unlinking = null }) { Text("Cancel") } },
+        )
     }
 
     if (confirmDelete) {
@@ -286,6 +361,40 @@ fun EntryFields(vm: AppViewModel, d: EntryDraft, onChange: (EntryDraft) -> Unit)
                 value = d.note, onValueChange = { onChange(d.copy(note = it)) },
                 minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+/** One candidate or joined entry: payee and amount, then day, state and sources. */
+@Composable
+private fun SimilarRow(s: Similar, today: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(Format.payeeName(s.counterparty, s.cardCheck), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Tokens.Text)
+            Text(Format.signed(s.direction, s.amountMinor), fontWeight = FontWeight.SemiBold, color = if (s.direction == "income") Tokens.In else Tokens.Out)
+        }
+        Text(
+            Format.dayAndTime(s.occurredOn, today, s.time) + (if (s.sources.isNotEmpty()) " · From: " + s.sources.joinToString(", ") else ""),
+            fontSize = 14.sp, color = Tokens.Muted,
+        )
+    }
+}
+
+/** Receipts or entries the owner joined into this payment (any amount), each can be unlinked. */
+@Composable
+private fun SamePaymentPanel(joined: List<Similar>, onAdd: () -> Unit, onUnlink: (Similar) -> Unit) {
+    val today = remember { Format.today() }
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle("Same payment")
+            if (joined.isEmpty()) Text("Join receipts that belong to this payment, for example two shop receipts for one bank charge. This entry keeps its amount.", fontSize = 14.sp, color = Tokens.Muted)
+            joined.forEach { s ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SimilarRow(s, today, Modifier.weight(1f))
+                    AppButton("Unlink", { onUnlink(s) }, kind = Kind.Outline, small = true)
+                }
+            }
+            AppButton("Add same payment…", onAdd, Modifier.fillMaxWidth(), kind = Kind.Outline, small = true)
         }
     }
 }

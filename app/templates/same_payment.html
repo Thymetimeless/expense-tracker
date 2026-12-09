@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Same payment{% endblock %}
 {% block content %}
-<h1>Same payment as…</h1>
+<h1>Add same payment</h1>
 <p class="hint">
-  Pick the entry that is the same payment as
+  Pick a receipt or entry that is part of
   <strong>{{ e.counterparty or 'Unknown payee' }}</strong> &middot; {{ '-' if e.direction == 'expense' else '+' }}{{ e.amount_minor|money }}
   &middot; {{ e.occurred_on|short_day }}{% if e.occurred_time %} {{ e.occurred_time }}{% endif %}.
-  This entry is removed from Review; the one you pick keeps its own amount and details and also counts this source.
+  This entry keeps its own amount and takes the picked one's payee and category if it has none, and its note.
+  The picked one stops counting; you can unlink it later.
 </p>
 
 {% if not candidates %}
@@ -23,10 +24,10 @@
         {% if s.sources %}&middot; From: {{ s.sources|join(', ') }}{% endif %}</span>
     </span>
     <span class="amt num {{ 'in' if s.direction == 'income' else 'out' }}">{{ '+' if s.direction == 'income' else '-' }}{{ s.amount_minor|money }}</span>
-    <form method="post" action="/entries/{{ e.id }}/merge"
-          onsubmit="return confirm('Merge into this entry? This entry is removed; the other one keeps its amount and details.');">
+    <form method="post" action="/entries/{{ e.id }}/join"
+          onsubmit="return confirm('Join as the same payment? This entry keeps its amount; the picked one stops counting.');">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="target" value="{{ s.id }}">
+      <input type="hidden" name="child" value="{{ s.id }}">
       <button type="submit" class="btn small">Same payment</button>
     </form>
   </div>
@@ -34,5 +35,5 @@
 </section>
 {% endif %}
 
-<p style="margin-top: 16px;"><a class="btn" href="/review">Back to Review</a></p>
+<p style="margin-top: 16px;"><a class="btn" href="/entries/{{ e.id }}/edit">Back to the entry</a></p>
 {% endblock %}

@@ -649,30 +649,111 @@ def merge_pending(conn: sqlite3.Connection, user_id: int, entry_id: str, target:
             (other["id"], row["source_item_id"]),
         )
     conn.execute(
-        "UPDATE entries SET status = 'rejected', dedupe_flag = 'none', updated_at = ? WHERE id = ?",
-        (_now_iso(), row["id"]),
+        "UPDATE entries SET status = 'rejected', dedupe_flag = 'none', merged_into = ?, updated_at = ? WHERE id = ?",
+        (other["id"], _now_iso(), row["id"]),
     )
     conn.commit()
 
 
-MERGE_WINDOW_DAYS = 2
+JOIN_WINDOW_DAYS = 2
+_SIMILAR_COLUMNS = "id, occurred_on, occurred_on_estimated, occurred_time, card_check, counterparty, amount_minor, direction, status, txn_ref_raw"
 
 
-def merge_candidates(conn: sqlite3.Connection, user_id: int, entry_id: str) -> list[dict]:
-    """Entries the owner may pick as "same payment" for a pending one, whatever their amount (a shop that charged
-    a discounted total for two receipt mails). Same direction, within MERGE_WINDOW_DAYS, nearest first. Expected
-    charges are left out: joining one takes the real entry's details but keeps the rule's amount."""
-    row = pending_entry(conn, user_id, entry_id)
-    when = date.fromisoformat(row["occurred_on"])
-    rows = conn.execute(
-        "SELECT id, occurred_on, occurred_on_estimated, occurred_time, card_check, counterparty, amount_minor, direction, status, txn_ref_raw "
-        "FROM entries WHERE user_id = ? AND id != ? AND direction = ? AND status != 'rejected' AND expected = 0 "
-        "AND occurred_on BETWEEN ? AND ? "
-        "ORDER BY ABS(julianday(occurred_on) - julianday(?)), COALESCE(occurred_time, '00:00') DESC LIMIT 30",
-        (user_id, row["id"], row["direction"], (when - timedelta(days=MERGE_WINDOW_DAYS)).isoformat(),
-         (when + timedelta(days=MERGE_WINDOW_DAYS)).isoformat(), row["occurred_on"]),
-    ).fetchall()  # fmt: skip
+def _with_sources(conn: sqlite3.Connection, user_id: int, rows) -> list[dict]:
     return [{**dict(s), "sources": [x["label"] for x in entry_sources(conn, user_id, s["id"])]} for s in rows]
+
+
+def joined_entries(conn: sqlite3.Connection, user_id: int, parent_id: str) -> list[dict]:
+    """Entries the owner joined into this one as the same payment (kept rejected, so they never count)."""
+    rows = conn.execute(
+        f"SELECT {_SIMILAR_COLUMNS} FROM entries WHERE user_id = ? AND merged_into = ? ORDER BY occurred_on, occurred_time",
+        (user_id, parent_id),
+    ).fetchall()
+    return _with_sources(conn, user_id, rows)
+
+
+def join_candidates(conn: sqlite3.Connection, user_id: int, parent_id: str) -> list[dict]:
+    """Entries the owner may join into `parent_id` as the same payment, whatever their amount (a shop that charged
+    one discounted total for several receipt mails). Same direction, within JOIN_WINDOW_DAYS, nearest first.
+    Expected charges are left out: they have their own join (expected.fulfil) that keeps the rule's amount."""
+    parent = editable_entry(conn, user_id, parent_id)
+    when = date.fromisoformat(parent["occurred_on"])
+    rows = conn.execute(
+        f"SELECT {_SIMILAR_COLUMNS} FROM entries WHERE user_id = ? AND id != ? AND direction = ? "
+        "AND status IN ('pending_review', 'confirmed') AND expected = 0 AND occurred_on BETWEEN ? AND ? "
+        "ORDER BY ABS(julianday(occurred_on) - julianday(?)), COALESCE(occurred_time, '00:00') DESC LIMIT 30",
+        (user_id, parent["id"], parent["direction"], (when - timedelta(days=JOIN_WINDOW_DAYS)).isoformat(),
+         (when + timedelta(days=JOIN_WINDOW_DAYS)).isoformat(), parent["occurred_on"]),
+    ).fetchall()  # fmt: skip
+    return _with_sources(conn, user_id, rows)
+
+
+def _child_source_ids(conn: sqlite3.Connection, child) -> set[str]:
+    ids = {r[0] for r in conn.execute("SELECT source_item_id FROM entry_sources WHERE entry_id = ?", (child["id"],))}
+    if child["source_item_id"]:
+        ids.add(child["source_item_id"])
+    return ids
+
+
+def join_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id: str) -> None:
+    """The owner says `child_id` is part of the payment `parent_id`. The parent keeps its amount, takes the child's
+    payee and category when it has none and the child's note; the child is rejected and remembers its parent so
+    it can be unlinked. Commits."""
+    parent = editable_entry(conn, user_id, parent_id)
+    child = conn.execute(
+        "SELECT * FROM entries WHERE id = ? AND user_id = ? AND id != ? AND status IN ('pending_review', 'confirmed') "
+        "AND expected = 0",
+        (child_id, user_id, parent["id"]),
+    ).fetchone()
+    if child is None:
+        raise HTTPException(status_code=404, detail="Entry to join was not found.")
+    for source_id in _child_source_ids(conn, child):
+        entries.link_source(conn, parent["id"], source_id, "manual_matched")
+        conn.execute("UPDATE source_items SET decision = 'matched', entry_id = ? WHERE id = ?", (parent["id"], source_id))
+    note = "; ".join(n for n in ((parent["note"] or "").strip(), (child["note"] or "").strip()) if n)
+    take_category = parent["category_id"] is None and child["category_id"] is not None
+    conn.execute(
+        "UPDATE entries SET counterparty = COALESCE(counterparty, ?), note = ?, updated_at = ? WHERE id = ?",
+        (child["counterparty"], note, _now_iso(), parent["id"]),
+    )
+    if take_category:
+        conn.execute(
+            "UPDATE entries SET category = ?, category_id = ?, category_source = ? WHERE id = ?",
+            (child["category"], child["category_id"], child["category_source"], parent["id"]),
+        )
+    conn.execute(
+        "UPDATE entries SET status = 'rejected', dedupe_flag = 'none', merged_into = ?, updated_at = ? WHERE id = ?",
+        (parent["id"], _now_iso(), child["id"]),
+    )
+    conn.commit()
+
+
+def unjoin_entry(conn: sqlite3.Connection, user_id: int, parent_id: str, child_id: str) -> None:
+    """Undo a join: the child goes back to Review with its own sources. The parent keeps any payee, category or
+    note it took. Commits."""
+    child = conn.execute(
+        "SELECT * FROM entries WHERE id = ? AND user_id = ? AND merged_into = ?", (child_id, user_id, parent_id)
+    ).fetchone()
+    if child is None:
+        raise HTTPException(status_code=404, detail="Joined entry was not found.")
+    for source_id in _child_source_ids(conn, child):
+        conn.execute(
+            "DELETE FROM entry_sources WHERE entry_id = ? AND source_item_id = ? AND link_kind = 'manual_matched'",
+            (parent_id, source_id),
+        )
+        own = conn.execute(
+            "SELECT link_kind FROM entry_sources WHERE entry_id = ? AND source_item_id = ?", (child["id"], source_id)
+        ).fetchone()
+        decision = "matched" if own and own["link_kind"] != "created" else "created"
+        conn.execute(
+            "UPDATE source_items SET decision = ?, entry_id = ? WHERE id = ? AND entry_id = ?",
+            (decision, child["id"], source_id, parent_id),
+        )
+    conn.execute(
+        "UPDATE entries SET status = 'pending_review', merged_into = NULL, updated_at = ? WHERE id = ?",
+        (_now_iso(), child["id"]),
+    )
+    conn.commit()
 
 
 def confirm_all_pending(conn: sqlite3.Connection, user_id: int) -> int:
@@ -1091,6 +1172,7 @@ def create_app(
                 "title": "Edit entry",
                 "form_action": f"/entries/{entry_id}/edit",
                 "submit_label": "Save changes",
+                "joined": joined_entries(conn, user["id"], entry_id),
             },
         )
 
@@ -2127,16 +2209,43 @@ def create_app(
         security.verify_csrf(request.session, csrf)
         return set_entry_status(request, conn, user, entry_id, "rejected", "Entry rejected.", next)
 
-    @app.get("/entries/{entry_id}/same-payment", response_class=HTMLResponse)
-    def same_payment_page(
+    @app.get("/entries/{entry_id}/join", response_class=HTMLResponse)
+    def join_page(
         request: Request,
         entry_id: str,
         conn: sqlite3.Connection = Depends(get_db),
         user: sqlite3.Row = Depends(current_user),
     ):
-        entry = pending_entry(conn, user["id"], entry_id)
-        candidates = merge_candidates(conn, user["id"], entry_id)
-        return render(request, "same_payment.html", {"e": entry, "candidates": candidates})
+        entry = editable_entry(conn, user["id"], entry_id)
+        return render(request, "same_payment.html", {"e": entry, "candidates": join_candidates(conn, user["id"], entry_id)})
+
+    @app.post("/entries/{entry_id}/join")
+    def join_post(
+        request: Request,
+        entry_id: str,
+        child: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        join_entry(conn, user["id"], entry_id, child)
+        request.session["flash"] = "Joined as the same payment."
+        return RedirectResponse(f"/entries/{entry_id}/edit", status_code=303)
+
+    @app.post("/entries/{entry_id}/unjoin")
+    def unjoin_post(
+        request: Request,
+        entry_id: str,
+        child: str = Form(""),
+        csrf: str = Form(""),
+        conn: sqlite3.Connection = Depends(get_db),
+        user: sqlite3.Row = Depends(current_user),
+    ):
+        security.verify_csrf(request.session, csrf)
+        unjoin_entry(conn, user["id"], entry_id, child)
+        request.session["flash"] = "Unlinked. The entry is back in Review."
+        return RedirectResponse(f"/entries/{entry_id}/edit", status_code=303)
 
     @app.post("/entries/{entry_id}/merge")
     def merge_entry(

@@ -252,29 +252,32 @@ def test_entries_page_groups_by_day_and_filters_needs_review(authed, db_file):
     assert "Waiting Shop" in only and "Done Shop" not in only
 
 
-def test_receipts_of_any_amount_can_be_merged_into_the_bank_entry_by_hand(authed, db_file):
-    # A reseller charged one discounted total (604.92) for two separate Riot receipt mails (520 + 130).
-    bank = seed_entry(db_file, amount=60492, counterparty=None)
-    mails = [seed_entry(db_file, amount=n, counterparty="Riot Games", source_id=seed_source(db_file)) for n in (52000, 13000)]
-    seed_entry(db_file, amount=60492, when=TODAY - timedelta(days=3), counterparty="Too old")
-    seed_entry(db_file, amount=60492, direction="income", counterparty="Income")
-    seed_entry(db_file, user_id=2, amount=60492, counterparty="Other user")
 
-    assert f'/entries/{mails[0]}/same-payment' in authed.get("/review").text
-    page = authed.get(f"/entries/{mails[0]}/same-payment").text
-    assert f'name="target" value="{bank}"' in page and f'value="{mails[1]}"' in page
-    assert "Too old" not in page and "Income" not in page and "Other user" not in page
+def test_a_mail_receipt_joins_the_bank_entry_from_the_web_edit_page_and_unlinks(authed, db_file):
+    bank = seed_entry(db_file, status="confirmed", amount=60492, counterparty=None)
+    source = seed_source(db_file)
+    mail = seed_entry(db_file, amount=52000, counterparty="Riot Games", source_id=source)
+    assert "/same-payment" not in authed.get("/review").text  # joining starts from the real payment now
 
-    for mail in mails:
-        assert post(authed, f"/entries/{mail}/merge", target=bank).status_code == 303
-        assert status_of(db_file, mail) == "rejected"
-    assert status_of(db_file, bank) == "pending_review"
+    edit = authed.get(f"/entries/{bank}/edit").text
+    assert "Same payment" in edit and f"/entries/{bank}/join" in edit
+    assert f'name="child" value="{mail}"' in authed.get(f"/entries/{bank}/join").text
+    assert post(authed, f"/entries/{bank}/join", child=mail).status_code == 303
+    assert status_of(db_file, mail) == "rejected"
     conn = db.connect(db_file)
     try:
-        linked = conn.execute("SELECT COUNT(*) FROM entry_sources WHERE entry_id = ? AND link_kind = 'manual_matched'", (bank,)).fetchone()[0]
-        amount = conn.execute("SELECT amount_minor FROM entries WHERE id = ?", (bank,)).fetchone()[0]
+        src = conn.execute("SELECT decision, entry_id FROM source_items WHERE id = ?", (source,)).fetchone()
+        assert (src["decision"], src["entry_id"]) == ("matched", bank)
     finally:
         conn.close()
-    assert linked == 2 and amount == 60492
-    assert authed.get(f"/entries/{bank}/same-payment").status_code == 200
-    assert authed.get(f"/entries/{mails[0]}/same-payment").status_code == 404  # no longer pending
+    assert "/unjoin" in authed.get(f"/entries/{bank}/edit").text
+
+    assert post(authed, f"/entries/{bank}/unjoin", child=mail).status_code == 303
+    assert status_of(db_file, mail) == "pending_review"
+    conn = db.connect(db_file)
+    try:
+        src = conn.execute("SELECT decision, entry_id FROM source_items WHERE id = ?", (source,)).fetchone()
+        assert (src["decision"], src["entry_id"]) == ("created", mail)
+        assert conn.execute("SELECT COUNT(*) FROM entry_sources WHERE entry_id = ?", (bank,)).fetchone()[0] == 0
+    finally:
+        conn.close()

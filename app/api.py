@@ -45,6 +45,10 @@ class MergeBody(BaseModel):
     target: str = ""
 
 
+class JoinBody(BaseModel):
+    child: str = ""
+
+
 class CategoryBody(BaseModel):
     name: str = ""
     direction: str = "expense"
@@ -315,6 +319,7 @@ def make_router(get_db, ctx) -> APIRouter:
             "ref": row["txn_ref_raw"],
             "time": row["occurred_time"],
             "sources": m.entry_sources(conn, user["id"], entry_id),
+            "joined": m.joined_entries(conn, user["id"], entry_id),
             "remember_category": categorize.owner_rule(conn, user["id"], row["counterparty"], row["direction"]),
         }
 
@@ -411,9 +416,19 @@ def make_router(get_db, ctx) -> APIRouter:
         m.set_status(conn, user["id"], entry_id, "rejected")
         return {"ok": True}
 
-    @router.get("/entries/{entry_id}/merge-candidates")
-    def merge_candidates(entry_id: str, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
-        return {"candidates": m.merge_candidates(conn, user["id"], entry_id)}
+    @router.get("/entries/{entry_id}/join-candidates")
+    def join_candidates(entry_id: str, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(api_user)):
+        return {"candidates": m.join_candidates(conn, user["id"], entry_id)}
+
+    @router.post("/entries/{entry_id}/join")
+    def join(entry_id: str, body: JoinBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)):
+        m.join_entry(conn, user["id"], entry_id, body.child)
+        return {"ok": True}
+
+    @router.post("/entries/{entry_id}/unjoin")
+    def unjoin(entry_id: str, body: JoinBody, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(writer)):
+        m.unjoin_entry(conn, user["id"], entry_id, body.child)
+        return {"ok": True}
 
     @router.post("/entries/{entry_id}/merge")
     def merge(

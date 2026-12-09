@@ -37,7 +37,27 @@
 </form>
 
 {% if form_action and form_action.endswith('/edit') %}
-<form method="post" action="{{ form_action[:-5] }}/delete" onsubmit="return confirm('Delete this entry?');">
+{% set base = form_action[:-5] %}
+<section class="card" style="margin-bottom: 12px;">
+  <div class="chead"><h2>Same payment</h2></div>
+  <p class="hint">Receipts or entries that are part of this payment. This entry keeps its own amount.</p>
+  {% for s in joined or [] %}
+  <div class="row">
+    <span class="main">
+      <span class="who">{{ s.counterparty or 'Unknown payee' }}</span>
+      <span class="meta">{{ s.occurred_on|short_day }}{% if s.occurred_time %} {{ s.occurred_time }}{% endif %}{% if s.sources %} &middot; From: {{ s.sources|join(', ') }}{% endif %}</span>
+    </span>
+    <span class="amt num {{ 'in' if s.direction == 'income' else 'out' }}">{{ '+' if s.direction == 'income' else '-' }}{{ s.amount_minor|money }}</span>
+    <form method="post" action="{{ base }}/unjoin" onsubmit="return confirm('Unlink? It goes back to Review. This entry keeps its payee and note.');">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="child" value="{{ s.id }}">
+      <button type="submit" class="btn small">Unlink</button>
+    </form>
+  </div>
+  {% endfor %}
+  <a class="btn" href="{{ base }}/join">Add same payment…</a>
+</section>
+<form method="post" action="{{ base }}/delete" onsubmit="return confirm('Delete this entry?');">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit" class="btn btn-danger btn-block">Delete this entry</button>
 </form>

@@ -33,6 +33,7 @@ fun ApiClient.entryDetail(id: String): EntryDetail {
         Entry.parse(o), o.str("ref"), o.str("time"),
         o.list("sources").map { EntrySource(it.getString("label"), it.str("at")) },
         o.optBoolean("remember_category", false),
+        o.list("joined").map { Similar.parse(it) },
     )
 }
 
@@ -72,8 +73,16 @@ fun ApiClient.reject(id: String) {
     post("/api/entries/" + seg(id) + "/reject")
 }
 
-fun ApiClient.mergeCandidates(id: String): List<Similar> =
-    get("/api/entries/" + seg(id) + "/merge-candidates").list("candidates").map { Similar.parse(it) }
+fun ApiClient.joinCandidates(id: String): List<Similar> =
+    get("/api/entries/" + seg(id) + "/join-candidates").list("candidates").map { Similar.parse(it) }
+
+fun ApiClient.join(id: String, child: String) {
+    post("/api/entries/" + seg(id) + "/join", JSONObject().put("child", child))
+}
+
+fun ApiClient.unjoin(id: String, child: String) {
+    post("/api/entries/" + seg(id) + "/unjoin", JSONObject().put("child", child))
+}
 
 fun ApiClient.merge(id: String, target: String) {
     post("/api/entries/" + seg(id) + "/merge", JSONObject().put("target", target))

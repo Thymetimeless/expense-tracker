@@ -68,7 +68,10 @@ data class Entry(
 data class EntrySource(val label: String, val at: String?)
 
 /** An entry opened on its own: the entry plus where it came from, its reference and its exact time. */
-data class EntryDetail(val entry: Entry, val ref: String?, val time: String?, val sources: List<EntrySource>, val rememberCategory: Boolean = false)
+data class EntryDetail(
+    val entry: Entry, val ref: String?, val time: String?, val sources: List<EntrySource>, val rememberCategory: Boolean = false,
+    val joined: List<Similar> = emptyList(),
+)
 
 data class SubTotal(val name: String, val total: Long)
 

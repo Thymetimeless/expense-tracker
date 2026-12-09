@@ -464,6 +464,8 @@ MIGRATIONS: list[Union[str, Callable[[sqlite3.Connection], None]]] = [
     """,
     # Income the owner moves to the month it is meant for (a salary paid on the last day, spent next month): YYYY-MM.
     "ALTER TABLE entries ADD COLUMN counts_in TEXT;",
+    # An entry the owner joined into another as the same payment (rejected, so it never counts); unlink clears it.
+    "ALTER TABLE entries ADD COLUMN merged_into TEXT;",
 ]
 
 

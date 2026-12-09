@@ -454,20 +454,46 @@ def test_a_day_opened_from_the_widget_lists_its_categories_and_entries(client, d
     assert client.get("/api/day?date=23-11-2026").status_code == 400
 
 
-def test_merge_candidates_list_nearby_entries_of_any_amount(client, db_file):
+
+def test_receipts_of_any_amount_join_the_real_payment_from_its_edit_page_and_can_be_unlinked(client, db_file):
+    # A reseller charged one discounted total (604.92) for two separate Riot receipt mails (520 + 130).
     headers = sign_in(client)
     conn = db.connect(db_file)
     uid = conn.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+    other = conn.execute("SELECT id FROM users WHERE username != 'alice'").fetchone()["id"]
     from app import entries
 
-    mail, bank, far = (
-        entries.add_entry(conn, uid, direction="expense", amount_minor=n, occurred_on=config.today() - timedelta(days=d),
-                          counterparty=name, status="pending_review")
-        for n, name, d in ((52000, "Riot Games", 0), (60492, None, 0), (100, "Far", 5))
-    )
+    def add(amount, name, status="pending_review", days=0, user=uid, **kw):
+        return entries.add_entry(conn, user, direction="expense", amount_minor=amount, occurred_on=config.today() - timedelta(days=days),
+                                 counterparty=name, status=status, **kw)  # fmt: skip
+
+    bank = add(60492, None, "confirmed")
+    mail_a = add(52000, "Riot Games", category="entertainment", note="2050 VALORANT Points")
+    mail_b = add(13000, "Riot Games", "confirmed", note="475 VALORANT Points")
+    far = add(100, "Far", days=5)
+    foreign = add(100, "Other user", user=other)
+    expected = add(100, "Due", "confirmed")
+    conn.execute("UPDATE entries SET expected = 1 WHERE id = ?", (expected,))
     conn.commit()
     conn.close()
-    found = client.get(f"/api/entries/{mail}/merge-candidates").json()["candidates"]
-    assert [c["id"] for c in found] == [bank] and found[0]["amount_minor"] == 60492 and "sources" in found[0]
-    assert client.get("/api/entries/missing/merge-candidates").status_code == 404
-    assert client.post(f"/api/entries/{mail}/merge", json={"target": bank}, headers=headers).status_code == 200
+
+    found = [c["id"] for c in client.get(f"/api/entries/{bank}/join-candidates").json()["candidates"]]
+    assert mail_a in found and mail_b in found and far not in found and foreign not in found
+    assert client.get("/api/entries/missing/join-candidates").status_code == 404
+
+    for child in (foreign, bank, "missing")+ (expected,):
+        assert client.post(f"/api/entries/{bank}/join", json={"child": child}, headers=headers).status_code == 404
+    for child in (mail_a, mail_b):
+        assert client.post(f"/api/entries/{bank}/join", json={"child": child}, headers=headers).status_code == 200
+
+    parent = client.get(f"/api/entries/{bank}").json()
+    assert parent["amount_minor"] == 60492 and parent["counterparty"] == "Riot Games" and parent["category"] == "entertainment"
+    assert parent["note"] == "2050 VALORANT Points; 475 VALORANT Points"
+    assert sorted(j["id"] for j in parent["joined"]) == sorted([mail_a, mail_b])
+    assert client.get("/api/home").json()["expense"] == 60492  # counted once, at the real amount
+    assert [p["entry"]["id"] for p in client.get("/api/review").json()["pending"]] == [far]
+
+    assert client.post(f"/api/entries/{bank}/unjoin", json={"child": mail_a}, headers=headers).status_code == 200
+    assert client.post(f"/api/entries/{bank}/unjoin", json={"child": mail_a}, headers=headers).status_code == 404
+    assert [j["id"] for j in client.get(f"/api/entries/{bank}").json()["joined"]] == [mail_b]
+    assert sorted(p["entry"]["id"] for p in client.get("/api/review").json()["pending"]) == sorted([mail_a, far])
