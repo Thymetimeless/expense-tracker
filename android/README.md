@@ -13,8 +13,8 @@ analytics, no other network calls. The website stays for use on a computer.
   it as a `Cookie` header. The password is never stored on the phone. The server renews the cookie on every
   answer, and the app passes renewed cookies back to the store, so a phone that only sends notifications stays
   signed in.
-- **Server address:** fixed at build time (`SERVER_URL` in `app/build.gradle.kts`): release uses
-  `https://thyme.example.ts.net`; debug uses `http://10.0.2.2:8792` (the emulator reaching a test server on the PC).
+- **Server address:** fixed at build time (`SERVER_URL` in `app/build.gradle.kts`): release uses `serverUrl` from
+  `~/.gradle/gradle.properties` (kept out of the repo; `scripts/publish.ps1` refuses to build without it); debug uses `http://10.0.2.2:8792` (the emulator reaching a test server on the PC).
 - **Apps to forward:** the list lives on the tracker (More, Phone notifications, which has a "Pick from this phone's
   apps" list inside the app). The app downloads it and forwards only those apps; nothing else leaves the phone.
 - **Queue:** notifications are saved locally first, so nothing is lost while the phone is offline, Tailscale is off

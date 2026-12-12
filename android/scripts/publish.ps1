@@ -12,10 +12,10 @@ phones only see a release whose file is already in place. It does not commit: co
 param(
     [Parameter(Mandatory)][string]$VersionName,
     [Parameter(Mandatory)][string]$Notes,
-    [string]$Server = 'thyme@192.168.1.10',
+    [string]$Server = $env:EXPENSE_SERVER,   # user@host for scp, for example thyme@100.64.0.1
     [string]$RemoteDir = 'expense-data/app-releases',
-    [string]$ToolsDir = 'C:\Users\you\android-dev',
-    [string]$SigningProps = 'C:\Users\you\android-dev\keys\signing.properties',
+    [string]$ToolsDir = (Join-Path $env:USERPROFILE 'android-dev'),
+    [string]$SigningProps = (Join-Path $env:USERPROFILE 'android-dev\keys\signing.properties'),
     [switch]$NoUpload
 )
 
@@ -25,6 +25,11 @@ $gradleFile = Join-Path $repo 'app\build.gradle.kts'
 
 if ($VersionName -notmatch '^[0-9]+(\.[0-9]+){1,2}$') { throw "VersionName must look like 1.2 or 1.2.3" }
 if (-not (Test-Path $SigningProps)) { throw "Signing properties not found: $SigningProps" }
+if (-not $NoUpload -and -not $Server) { throw 'Give -Server user@host or set EXPENSE_SERVER.' }
+$gradleProps = Join-Path $env:USERPROFILE '.gradle\gradle.properties'
+if (-not ((Test-Path $gradleProps) -and (Select-String -Path $gradleProps -Pattern '^serverUrl=' -Quiet))) {
+    throw "Put serverUrl=https://... (the tracker's address) in $gradleProps so the release talks to your server."
+}
 
 $env:JAVA_HOME = Join-Path $ToolsDir 'jdk17'
 $env:ANDROID_HOME = Join-Path $ToolsDir 'sdk'

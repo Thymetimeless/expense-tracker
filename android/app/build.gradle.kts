@@ -15,7 +15,8 @@ val signingProps: Properties? = System.getenv("EXPENSE_NOTIFIER_SIGNING")
 
 // Optional test build against another server, installed next to the real app:
 //   gradlew assembleRelease -PserverUrl=https://host:8443 -PappIdSuffix=.desktop -PappLabel="Expense (desktop)"
-val serverUrl = (findProperty("serverUrl") as String?) ?: "https://thyme.example.ts.net"
+// The real address is not in the repo: put serverUrl=https://... in ~/.gradle/gradle.properties.
+val serverUrl = (findProperty("serverUrl") as String?) ?: "https://tracker.example.ts.net"
 val appIdSuffix = (findProperty("appIdSuffix") as String?) ?: ""
 val appLabel = (findProperty("appLabel") as String?) ?: "Expense Notifier"
 
