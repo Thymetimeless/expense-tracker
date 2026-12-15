@@ -73,6 +73,17 @@ def test_a_stub_plain_part_does_not_hide_the_html_receipt():
     assert "245.00" in parsed.body
 
 
+def test_a_plain_part_that_is_mostly_a_link_does_not_hide_the_html_receipt():
+    # Real case: Steam's plain part is a greeting plus a ~1,000-character receipt link, twice.
+    link = "https://store.steampowered.com/email/VATPurchaseReceipt?sparams=" + "x" * 1000
+    plain = f"Hello\n\nThank you for your recent transaction on Steam. To view the details, please visit\n{link}\n\nCheers\n{link}"
+    rows = "".join(f"<p>{label}: ฿{amount}</p>" for label, amount in [("Subtotal (excl. VAT)", "88.79"), ("VAT at 7%", "6.21")])
+    html = f"<p>Thank you for your recent transaction on Steam.</p><p>Hunting Simulator 2</p>{rows}<p>Total: ฿95.00</p>"
+    html += "<p>Payment method: Online Banking</p><p>This email message will serve as your receipt.</p>"
+    parsed = mail.parse_message(alternative(plain, html))
+    assert "Total: ฿95.00" in parsed.body
+
+
 def test_a_normal_plain_part_is_still_preferred():
     parsed = mail.parse_message(alternative("Total 245.00 THB, thank you for your order", "<p>Total 245.00 THB, thank you for your order</p>"))
     assert parsed.body.startswith("Total 245.00 THB")

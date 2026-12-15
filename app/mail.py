@@ -74,11 +74,16 @@ def html_to_text(html: str) -> str:
     return re.sub(r"\n\s*\n+", "\n", text).strip()
 
 
+def _visible_len(text: str) -> int:
+    return len(re.sub(r"https?://\S+", "", text).strip())
+
+
 def _best_body(msg: email.message.Message) -> str:
     """Pick the text that actually holds the content.
 
     Many receipts are multipart/alternative with an empty or stub text/plain part and the real
     receipt in text/html, so the plain part is only used when it is not much shorter than the HTML.
+    Links are left out of the comparison: Steam's plain part is only a long receipt link.
     """
     plain_parts: list[str] = []
     html_parts: list[str] = []
@@ -95,7 +100,7 @@ def _best_body(msg: email.message.Message) -> str:
         (plain_parts if kind == "text/plain" else html_parts).append(content or "")
     plain = "\n".join(plain_parts).strip()
     html_text = html_to_text("\n".join(html_parts)) if html_parts else ""
-    if not plain or len(html_text) > 3 * len(plain):
+    if not plain or _visible_len(html_text) > 1.5 * _visible_len(plain):
         return html_text or plain
     return plain
 
