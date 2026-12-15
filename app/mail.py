@@ -154,7 +154,7 @@ _REF_BEFORE = re.compile(r"(อ้างอิง|ref|reference|เลขที�
 _RECEIPT_WORDS = re.compile(
     r"ใบเสร็จ|ใบกำกับภาษี|โอนเงินสำเร็จ|ชำระเงินสำเร็จ|ชำระเงินเรียบร้อย|การโอนเงิน|ยืนยันคำสั่งซื้อ|"
     r"\breceipt\b|\binvoice\b|order confirm|payment confirm|payment received|payment successful|"
-    r"thank you for your (?:payment|purchase|order)|e-?tax|\btax invoice\b",
+    r"thank you for your (?:\w+ )?(?:payment|purchase|order)|e-?tax|\btax invoice\b",
     re.IGNORECASE,
 )
 

@@ -189,6 +189,14 @@ def test_a_receipt_word_only_in_the_body_of_a_mail_with_an_unsubscribe_header_is
     assert mail.prefilter(parsed_of("Your Grab E-Receipt", "thanks")) == ("passed", "receipt-keyword")
 
 
+def test_a_store_name_between_thank_you_and_purchase_still_passes():
+    steam = "noreply@steampowered.com"
+    receipt = parsed_of("Thank you for your Steam purchase!", "Thank you for your recent transaction on Steam.", steam, unsub=True)
+    assert mail.prefilter(receipt) == ("passed", "receipt-keyword")
+    wishlist = parsed_of("Dead as Disco from your Steam wishlist is now on sale!", "-20%", steam, unsub=True)
+    assert mail.prefilter(wishlist) == ("ignored", "marketing")
+
+
 def test_marketing_and_plain_mail_are_ignored():
     assert mail.prefilter(parsed_of("Big sale!", "50% off", unsub=True)) == ("ignored", "marketing")
     assert mail.prefilter(parsed_of("Lunch?", "see you at 12")) == ("ignored", "no-receipt-signal")
